@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { VisitorCount } from '../../components/layout/VisitorCount';
-import { PRODUCT_GRID, ProductCard, ProductGridSkeleton } from '../../components/store/ProductCard';
 import { Icon, SectionHeading, type IconName } from '../../components/ui';
 import { WorkFigure } from '../../components/work/WorkFigure';
 import { useSite } from '../../context/SiteContext';
@@ -9,7 +8,6 @@ import { BRAND } from '../../lib/brand';
 import { displayPhone, waLink } from '../../lib/format';
 import { PackagesShowcase, TrustBar } from '../../components/services/Packages';
 import { type ServiceCard } from '../../lib/siteServices';
-import type { Paged, Product } from '../../lib/types';
 import { useAsync, useDocumentTitle } from '../../lib/useAsync';
 import { SPECIALTIES, WORKS } from '../../lib/works';
 
@@ -42,7 +40,8 @@ export default function Home() {
       <HowItWorks />
       <Commitments />
       <WorkSection />
-      <MarketTeaser />
+      <ServicesOverview />
+      <Faq />
     </>
   );
 }
@@ -172,25 +171,55 @@ function WorkSection() {
   );
 }
 
-/** السوق في آخر الصفحة — مختصر */
-function MarketTeaser() {
-  const q = useAsync(() => api.get<Paged<Product>>('/store/products', { pageSize: 4 }), [], 'home/products4');
-  const items = q.data?.items ?? [];
-  if (q.error || (!q.loading && !items.length)) return null;
+type Content = { id: string; kind: string; slug: string; title: string; summary: string; body: string; imageUrl: string | null; link: string | null };
+
+/** خدمات FARJAR الأربع — قابلة للتعديل من لوحة التحكم (إدارة المحتوى → أقسام الخدمات) */
+const DEFAULT_SERVICES: { title: string; summary: string; icon: IconName; link: string }[] = [
+  { title: 'فحص العقارات', summary: 'فحص فني قبل الشراء أو للعقار القائم بتقرير وتقييم رقمي وصور وقياسات.', icon: 'search', link: '/book' },
+  { title: 'الصيانة والإصلاحات', summary: 'معالجة الرطوبة والتسربات والكهرباء والمياه بعرض سعر واضح وضمان.', icon: 'wrench', link: '/services' },
+  { title: 'التنفيذ والتطوير', summary: 'تنفيذ أعمال التطوير والتشطيب بإشراف فني وفحص جودة قبل التسليم.', icon: 'gear', link: '/corporate' },
+  { title: 'إدارة ومتابعة العقارات', summary: 'ملف فني لكل عقار وزيارات دورية واشتراكات صيانة FARJAR CARE.', icon: 'shield', link: '/contact' },
+];
+const ICONS: IconName[] = ['search', 'wrench', 'gear', 'shield', 'home', 'star'];
+
+function ServicesOverview() {
+  const q = useAsync(() => api.get<Content[]>('/site/content', { kind: 'SERVICE_BLOCK' }), [], 'content/services');
+  const items = q.data?.length
+    ? q.data.map((c, i) => ({ title: c.title, summary: c.summary, icon: ICONS[i % ICONS.length], link: c.link || '/book' }))
+    : DEFAULT_SERVICES;
   return (
-    <section className="section" aria-labelledby="store-title">
+    <section className="section" aria-labelledby="services-title">
       <div className="container">
-        <SectionHeading id="store-title" eyebrow="السوق" title="منتجات وتجهيزات" link={{ to: '/store', label: 'تصفح السوق' }} />
-        <div className="mt-8">
-          {q.loading ? (
-            <ProductGridSkeleton count={4} className={PRODUCT_GRID} />
-          ) : (
-            <div className={PRODUCT_GRID} data-reveal-group>
-              {items.map((p) => (
-                <ProductCard key={p.id} product={p} />
-              ))}
-            </div>
-          )}
+        <SectionHeading id="services-title" eyebrow="خدماتنا" title="من الفحص إلى العناية الدائمة بالعقار" />
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-reveal-group>
+          {items.map((x) => (
+            <Link key={x.title} to={x.link} className="card group flex flex-col gap-3 p-5 transition-shadow hover:shadow-lift">
+              <span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/15 text-ink"><Icon name={x.icon} className="h-5 w-5" /></span>
+              <h3 className="text-lg">{x.title}</h3>
+              <p className="text-sm leading-relaxed text-muted">{x.summary}</p>
+            </Link>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** الأسئلة الشائعة من لوحة التحكم (لا تظهر إن لم يُضف أي سؤال) */
+function Faq() {
+  const q = useAsync(() => api.get<Content[]>('/site/content', { kind: 'FAQ' }), [], 'content/faq');
+  if (!q.data?.length) return null;
+  return (
+    <section className="section bg-subtle/50" aria-labelledby="faq-title">
+      <div className="container max-w-3xl">
+        <SectionHeading id="faq-title" eyebrow="أسئلة شائعة" title="كل ما تحتاج معرفته قبل الحجز" />
+        <div className="mt-6 space-y-2">
+          {q.data.map((f) => (
+            <details key={f.id} className="card group p-4">
+              <summary className="cursor-pointer list-none font-semibold">{f.title}</summary>
+              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted">{f.body || f.summary}</p>
+            </details>
+          ))}
         </div>
       </div>
     </section>

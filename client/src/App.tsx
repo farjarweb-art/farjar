@@ -1,3 +1,4 @@
+import { STORE_ENABLED } from './lib/features';
 import { lazy, Suspense, useCallback, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { RequireCustomer } from './components/auth/RequireCustomer';
@@ -14,6 +15,8 @@ const pages = {
   ServiceDetail: () => import('./pages/public/ServiceDetail'),
   ServiceBook: () => import('./pages/public/ServiceBook'),
   ServiceRequestDetail: () => import('./pages/account/ServiceRequestDetail'),
+  PropertyPage: () => import('./pages/account/Properties'),
+  QrRedirect: () => import('./pages/account/Properties').then((m) => ({ default: m.QrRedirect })),
   ServiceRequestPrint: () => import('./pages/account/ServiceRequestPrint'),
   BookingForm: () => import('./pages/public/BookingForm'),
   Corporate: () => import('./pages/public/Corporate'),
@@ -50,6 +53,8 @@ const Services = lazy(pages.Services);
 const ServiceDetail = lazy(pages.ServiceDetail);
 const ServiceBook = lazy(pages.ServiceBook);
 const ServiceRequestDetail = lazy(pages.ServiceRequestDetail);
+const PropertyPage = lazy(pages.PropertyPage);
+const QrRedirect = lazy(pages.QrRedirect);
 const ServiceRequestPrint = lazy(pages.ServiceRequestPrint);
 const BookingForm = lazy(pages.BookingForm);
 const Corporate = lazy(pages.Corporate);
@@ -137,17 +142,25 @@ export default function App() {
         <Route
           path="/driver/*"
           element={
-            <Suspense fallback={<PageLoader />}>
-              <DriverApp />
-            </Suspense>
+            STORE_ENABLED ? (
+              <Suspense fallback={<PageLoader />}>
+                <DriverApp />
+              </Suspense>
+            ) : (
+              <Navigate to="/" replace />
+            )
           }
         />
         <Route
           path="/vendor/*"
           element={
-            <Suspense fallback={<PageLoader />}>
-              <VendorApp />
-            </Suspense>
+            STORE_ENABLED ? (
+              <Suspense fallback={<PageLoader />}>
+                <VendorApp />
+              </Suspense>
+            ) : (
+              <Navigate to="/" replace />
+            )
           }
         />
         {/* المستندات القابلة للطباعة (تقرير فني / عرض سعر) بدون رأس وتذييل الموقع */}
@@ -168,9 +181,9 @@ export default function App() {
           <Route path="services" element={<Services />} />
           <Route path="services/:slug" element={<ServiceDetail />} />
           <Route path="corporate" element={<Corporate />} />
-          <Route path="store" element={<Store />} />
-          <Route path="store/vendor/:slug" element={<VendorStore />} />
-          <Route path="store/:slug" element={<ProductPage />} />
+          <Route path="store" element={STORE_ENABLED ? <Store /> : <Navigate to="/" replace />} />
+          <Route path="store/vendor/:slug" element={STORE_ENABLED ? <VendorStore /> : <Navigate to="/" replace />} />
+          <Route path="store/:slug" element={STORE_ENABLED ? <ProductPage /> : <Navigate to="/" replace />} />
           <Route path="work" element={<Work />} />
           <Route path="about" element={<About />} />
           <Route path="contact" element={<Contact />} />
@@ -178,9 +191,10 @@ export default function App() {
           <Route path="register" element={<Register />} />
           <Route path="unsubscribe" element={<Unsubscribe />} />
           <Route path="track" element={<Track />} />
+          <Route path="q/:token" element={<QrRedirect />} />
           <Route path="policies" element={<Policies />} />
-          <Route path="store/suppliers" element={<Suppliers />} />
-          <Route path="suppliers/join" element={<SupplierJoin />} />
+          <Route path="store/suppliers" element={STORE_ENABLED ? <Suppliers /> : <Navigate to="/" replace />} />
+          <Route path="suppliers/join" element={STORE_ENABLED ? <SupplierJoin /> : <Navigate to="/" replace />} />
           <Route path="forgot-password" element={<ForgotPassword />} />
           <Route path="reset-password" element={<ResetPassword />} />
           <Route path="account/login" element={<Navigate to="/login" replace />} />
@@ -190,11 +204,12 @@ export default function App() {
             <Route path="services/:slug/book" element={<ServiceBook />} />
             <Route path="book" element={<ServiceBook />} />
             <Route path="account/services/:id" element={<ServiceRequestDetail />} />
+            <Route path="account/properties/:id" element={<PropertyPage />} />
             <Route path="corporate/:type" element={<CorporateForm />} />
-            <Route path="cart" element={<Cart />} />
-            <Route path="checkout" element={<Checkout />} />
-            <Route path="rfq/new" element={<RfqNew />} />
-            <Route path="account/rfq/:id" element={<RfqDetail />} />
+            <Route path="cart" element={STORE_ENABLED ? <Cart /> : <Navigate to="/" replace />} />
+            <Route path="checkout" element={STORE_ENABLED ? <Checkout /> : <Navigate to="/" replace />} />
+            <Route path="rfq/new" element={STORE_ENABLED ? <RfqNew /> : <Navigate to="/" replace />} />
+            <Route path="account/rfq/:id" element={STORE_ENABLED ? <RfqDetail /> : <Navigate to="/" replace />} />
           </Route>
           {/* صفحة الحساب لها حماية خاصة: الأدمن يُحوَّل للوحة التحكم */}
           <Route path="account" element={<Account />} />

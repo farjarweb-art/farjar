@@ -71,6 +71,8 @@ export default function Logs() {
 }
 
 const ENTITY_PATH: Record<string, string> = {
+  property: '/admin/properties/',
+  service_request: '/admin/service-requests/',
   booking: '/admin/bookings/',
   order: '/admin/orders/',
   corporate: '/admin/corporate/',
@@ -176,7 +178,27 @@ function AuditLogs({ page, onPage }: { page: number; onPage: (p: number) => void
       header: 'تفاصيل',
       className: 'max-w-[22rem]',
       hideOnMobile: true,
-      cell: (l) => <span className="ltr block truncate text-start text-xs text-muted" title={metaText(l.meta)}>{metaText(l.meta)}</span>,
+      cell: (l) => {
+        const before = l.before && typeof l.before === 'object' ? (l.before as Record<string, unknown>) : null;
+        const after = l.after && typeof l.after === 'object' ? (l.after as Record<string, unknown>) : null;
+        const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
+        return (
+          <span className="block text-start text-xs text-muted">
+            {keys.length > 0 ? (
+              <span className="block space-y-0.5">
+                {keys.slice(0, 4).map((k) => (
+                  <span key={k} className="block truncate" title={`${k}: ${JSON.stringify(before?.[k] ?? null)} ← ${JSON.stringify(after?.[k] ?? null)}`}>
+                    <b className="font-semibold">{k}</b>: <span className="ltr">{JSON.stringify(before?.[k] ?? null)}</span> ← <span className="ltr text-ink">{JSON.stringify(after?.[k] ?? null)}</span>
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="ltr block truncate" title={metaText(l.meta)}>{metaText(l.meta)}</span>
+            )}
+            {l.reason && <span className="block text-ink">السبب: {l.reason}</span>}
+          </span>
+        );
+      },
     },
   ];
   return (

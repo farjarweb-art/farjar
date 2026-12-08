@@ -27,17 +27,9 @@ export function nextWorkingDate(minDaysAhead = 2, offset = 0): string {
 }
 
 export async function resetDb() {
-  const tables = [
-    'RfqEvent', 'Message', 'Conversation', 'Quote', 'RfqRecipient', 'RfqItem', 'SupplierReview', 'Rfq', 'MarketAd', 'VendorSubscription',
-    'MarketInvoice', 'VendorMember', 'VendorDailyStat', 'CommissionRule',
-    'LoginLock', 'EmailOtp', 'EmailCampaign', 'Payment', 'QuoteFile', 'Contract', 'BookingMedia', 'Booking', 'OrderItem', 'VendorOrder', 'VendorPayout',
-    'Order', 'ProductMedia', 'Product', 'Vendor', 'ContractVisit', 'TenderOffer', 'Tender', 'DeliverySettlement', 'Driver',
-    'DeliveryCompany', 'RefCounter', '_ContractServices', 'OrderStatusEvent', 'DeliveryAssignment', 'DeliveryProof', 'Notification',
-    'Category', '_CorporateRequestToCorporateService', 'CorporateRequest', 'CorporateService', 'Customer', 'Technician',
-    'WhatsAppLog', 'AuditLog', 'Setting', 'User', 'MonthlySnapshot', 'CouponRedemption', 'Reward', 'Recognition', 'Coupon', 'LoyaltyPointsLedger', 'FarjarFeeAllocation', 'FarjarFeePayment',
-    'ServiceQuote', 'ServiceReport', 'ServiceRequestEvent', 'ServiceRequestMedia', 'ServiceRequest', '_ServiceDeviceToServiceProblem', '_ServiceBundleToSiteService',
-    'ServiceProblem', 'ServiceDeviceLink', 'ServiceBundle', 'SiteService', 'ServiceDevice', 'ServiceZone', 'Counter',
-  ];
+  // كل الجداول تلقائيًا (عدا سجل الترحيلات وبيانات الباقات والولاء التي تزرعها الترحيلات)
+  const rows = await prisma.$queryRawUnsafe<{ tablename: string }[]>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'SupplierPlan', 'AdPackage', 'LoyaltyTier')`);
+  const tables = rows.map((r) => r.tablename);
   await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t}"`).join(', ')} CASCADE`);
   // الأرقام المعروضة تبدأ من 1000 كما في الـ migration
   for (const seq of ['Order_number_seq', 'Booking_number_seq', 'CorporateRequest_number_seq', 'VendorOrder_number_seq']) {

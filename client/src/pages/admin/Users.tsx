@@ -21,13 +21,19 @@ type UserRow = {
   phone: string | null;
   role: StaffRole;
   permissions: string[];
+  jobRole: string | null;
+  mfaEnabledAt: string | null;
   active: boolean;
   lastLoginAt: string | null;
   createdAt: string;
   driver: { id: string; status: string; areas: string | null } | null;
   activeOrders: number;
 };
-type Catalog = { permissions: string[]; roles: Record<StaffRole, { allowed: string[]; defaults: string[] }> };
+type Catalog = {
+  permissions: string[];
+  roles: Record<StaffRole, { allowed: string[]; defaults: string[] }>;
+  jobRoles: Record<string, { label: string; role: StaffRole; perms: string[] }>;
+};
 
 export const ROLE_LABEL: Record<StaffRole, string> = {
   ADMIN: 'Super Admin',
@@ -69,6 +75,31 @@ const PERM_LABEL: Record<string, string> = {
   'newsletter.manage': 'النشرة البريدية',
   'audit.view': 'سجلات العمليات',
   'driver.app': 'لوحة موظف التوصيل',
+  'properties.view': 'ملفات العقارات — عرض',
+  'properties.manage': 'ملفات العقارات — إدارة وجهات الاتصال',
+  'records.merge': 'دمج السجلات المكررة',
+  'cms.manage': 'إدارة المحتوى',
+  'data.export': 'تصدير البيانات',
+  'visits.assign': 'توزيع الزيارات على الفرق',
+  'visits.all': 'رؤية كل الزيارات (وإلا زياراته فقط)',
+  'reports.fill': 'تعبئة التقرير الفني',
+  'reports.review': 'مراجعة واعتماد التقرير فنيًا',
+  'reports.approve': 'الاعتماد النهائي، الأوزان ونماذج الفحص',
+  'quotes.manage': 'إنشاء عروض الأسعار',
+  'quotes.approve': 'اعتماد عروض الأسعار للإرسال',
+  'projects.view': 'المشاريع والمهام — عرض',
+  'projects.manage': 'المشاريع وأوامر العمل — إدارة',
+  'equipment.manage': 'المعدات والعهد',
+  'inventory.manage': 'المواد والمخزون والموردون',
+  'finance.view': 'المالية — عرض',
+  'finance.create': 'المالية — إنشاء فواتير وسندات ومصروفات',
+  'finance.approve': 'المالية — اعتماد العمليات',
+  'hr.view': 'الموظفون — عرض',
+  'hr.manage': 'الموظفون — الحضور والإجازات والتقييمات',
+  'salaries.view': 'الرواتب والمستحقات',
+  'crm.manage': 'التسويق والعملاء المحتملون',
+  'care.manage': 'اشتراكات FARJAR CARE',
+  'analytics.view': 'لوحات التحليل ومؤشرات الأداء',
 };
 
 const roleTone = (r: StaffRole) => (r === 'ADMIN' ? 'dark' : r === 'MANAGER' ? 'brand' : r === 'DRIVER' ? 'sand' : 'neutral');
@@ -99,7 +130,16 @@ export default function Users() {
         </span>
       ),
     },
-    { key: 'role', header: 'الدور', cell: (u) => <Tag tone={roleTone(u.role)}>{ROLE_LABEL[u.role]}</Tag> },
+    {
+      key: 'role',
+      header: 'الدور',
+      cell: (u) => (
+        <span className="flex flex-wrap gap-1">
+          <Tag tone={roleTone(u.role)}>{(u.jobRole && catalog.data?.jobRoles[u.jobRole]?.label) || ROLE_LABEL[u.role]}</Tag>
+          {u.mfaEnabledAt && <Tag tone="success">2FA</Tag>}
+        </span>
+      ),
+    },
     { key: 'phone', header: 'الهاتف', cell: (u) => (u.phone ? <span className="ltr">{displayPhone(u.phone)}</span> : '—') },
     {
       key: 'perms',
@@ -208,6 +248,14 @@ function UserForm({ value, catalog, self, onClose, onSaved }: { value: UserRow |
   const [active, setActive] = useState(value?.active ?? true);
   const [password, setPassword] = useState('');
   const [areas, setAreas] = useState(value?.driver?.areas ?? '');
+  const [jobRole, setJobRole] = useState(value?.jobRole ?? '');
+  const changeJob = (j: string) => {
+    setJobRole(j);
+    const preset = catalog.jobRoles[j];
+    if (!preset) return;
+    setRole(preset.role);
+    setPerms(preset.role === 'ADMIN' ? catalog.roles.ADMIN.defaults : preset.perms);
+  };
 
   const changeRole = (r: StaffRole) => {
     setRole(r);
@@ -223,6 +271,7 @@ function UserForm({ value, catalog, self, onClose, onSaved }: { value: UserRow |
       email: email || null,
       role,
       permissions: perms,
+      jobRole: jobRole || null,
       active,
       areas: role === 'DRIVER' ? areas || null : undefined,
       ...(password ? { password } : {}),
@@ -269,7 +318,15 @@ function UserForm({ value, catalog, self, onClose, onSaved }: { value: UserRow |
             error={m.fieldErrors.password}
             hint={value ? 'تغييرها يُنهي كل جلسات المستخدم' : '8 أحرف على الأقل'}
           />
-          <Select label="الدور" value={role} onChange={(e) => changeRole(e.target.value as StaffRole)} disabled={self}>
+          <Select label="الدور الوظيفي" value={jobRole} onChange={(e) => changeJob(e.target.value)} disabled={self} hint="يضبط الصلاحيات الافتراضية ويمكن تعديلها أدناه">
+            <option value="">— بدون —</option>
+            {Object.entries(catalog.jobRoles).map(([k, j]) => (
+              <option key={k} value={k}>
+                {j.label}
+              </option>
+            ))}
+          </Select>
+          <Select label="نوع الحساب" value={role} onChange={(e) => changeRole(e.target.value as StaffRole)} disabled={self}>
             {(Object.keys(ROLE_LABEL) as StaffRole[]).map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABEL[r]}

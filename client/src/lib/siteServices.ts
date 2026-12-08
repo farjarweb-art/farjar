@@ -8,20 +8,9 @@ export type RequestType = 'INSPECTION' | 'INSPECTION_REPORT' | 'DIAGNOSIS' | 'RE
 export type ClientType = 'INDIVIDUAL' | 'COMPANY' | 'FACTORY' | 'WAREHOUSE' | 'WORKSHOP';
 export type VisitFeePolicy = 'DEDUCTIBLE' | 'SEPARATE';
 export type SrStatus =
-  | 'NEW'
-  | 'PENDING_CONFIRMATION'
-  | 'CONFIRMED'
-  | 'TECH_ASSIGNED'
-  | 'VISIT_IN_PROGRESS'
-  | 'INSPECTED'
-  | 'REPORT_IN_PROGRESS'
-  | 'REPORT_SENT'
-  | 'AWAITING_APPROVAL'
-  | 'REPAIR_APPROVED'
-  | 'REPAIR_IN_PROGRESS'
-  | 'WORK_DONE'
-  | 'CLOSED'
-  | 'CANCELLED';
+  | 'NEW' | 'AWAITING_CONTACT' | 'CONTACTED' | 'PENDING_CONFIRMATION' | 'CONFIRMED' | 'TECH_ASSIGNED' | 'EN_ROUTE' | 'VISIT_IN_PROGRESS'
+  | 'INSPECTED' | 'REPORT_IN_PROGRESS' | 'REPORT_IN_REVIEW' | 'REPORT_SENT' | 'AWAITING_APPROVAL' | 'REPAIR_APPROVED' | 'REPAIR_IN_PROGRESS'
+  | 'WORK_DONE' | 'CLOSED' | 'CANCELLED' | 'POSTPONED' | 'VISIT_FAILED';
 export type QuoteStatus = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED';
 export type Urgency = 'NORMAL' | 'URGENT' | 'EMERGENCY';
 
@@ -71,30 +60,43 @@ export const PROPERTY_TYPES: Record<ClientType, string[]> = {
 
 export const STATUS_LABEL: Record<SrStatus, string> = {
   NEW: 'طلب جديد',
-  PENDING_CONFIRMATION: 'بانتظار تأكيد الحجز',
-  CONFIRMED: 'تم تأكيد الحجز',
-  TECH_ASSIGNED: 'تم تعيين الفني',
-  VISIT_IN_PROGRESS: 'الزيارة قيد التنفيذ',
-  INSPECTED: 'تمت المعاينة',
-  REPORT_IN_PROGRESS: 'التقرير الفني قيد الإعداد',
-  REPORT_SENT: 'تم إرسال التقرير أو عرض السعر',
+  AWAITING_CONTACT: 'بانتظار التواصل',
+  CONTACTED: 'تم التواصل',
+  PENDING_CONFIRMATION: 'بانتظار تأكيد الموعد',
+  CONFIRMED: 'مؤكد',
+  TECH_ASSIGNED: 'تم تعيين الفريق',
+  EN_ROUTE: 'الفريق في الطريق',
+  VISIT_IN_PROGRESS: 'بدأت الزيارة',
+  INSPECTED: 'اكتملت الزيارة',
+  REPORT_IN_PROGRESS: 'بانتظار التقرير',
+  REPORT_IN_REVIEW: 'التقرير قيد المراجعة',
+  REPORT_SENT: 'التقرير معتمد',
   AWAITING_APPROVAL: 'بانتظار موافقتك على الإصلاح',
   REPAIR_APPROVED: 'تم اعتماد الإصلاح',
   REPAIR_IN_PROGRESS: 'أعمال الإصلاح قيد التنفيذ',
   WORK_DONE: 'تم إنجاز العمل',
   CLOSED: 'تم إغلاق الطلب',
   CANCELLED: 'ملغي',
+  POSTPONED: 'مؤجل',
+  VISIT_FAILED: 'تعذّر تنفيذ الزيارة',
 };
+
+/** حالات تخرج من التسلسل وتحتاج سببًا */
+export const SIDE_STATUSES: SrStatus[] = ['CANCELLED', 'POSTPONED', 'VISIT_FAILED'];
 
 /** مراحل الطلب بالترتيب (لشريط التقدم) */
 export const STATUS_FLOW: SrStatus[] = [
   'NEW',
+  'AWAITING_CONTACT',
+  'CONTACTED',
   'PENDING_CONFIRMATION',
   'CONFIRMED',
   'TECH_ASSIGNED',
+  'EN_ROUTE',
   'VISIT_IN_PROGRESS',
   'INSPECTED',
   'REPORT_IN_PROGRESS',
+  'REPORT_IN_REVIEW',
   'REPORT_SENT',
   'AWAITING_APPROVAL',
   'REPAIR_APPROVED',
@@ -104,7 +106,8 @@ export const STATUS_FLOW: SrStatus[] = [
 ];
 
 export function statusTone(s: SrStatus): 'neutral' | 'brand' | 'sand' | 'danger' | 'success' | 'dark' {
-  if (s === 'CANCELLED') return 'danger';
+  if (s === 'CANCELLED' || s === 'VISIT_FAILED') return 'danger';
+  if (s === 'POSTPONED') return 'neutral';
   if (s === 'CLOSED' || s === 'WORK_DONE') return 'success';
   if (s === 'NEW' || s === 'PENDING_CONFIRMATION' || s === 'AWAITING_APPROVAL') return 'sand';
   return 'brand';

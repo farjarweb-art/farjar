@@ -41,6 +41,51 @@ export const PERMISSIONS = [
   'insights.view',
   /** التميز الشهري والمكافآت والكوبونات (Super Admin فقط) */
   'rewards.manage',
+  // ───── FARJAR OS ─────
+  /** ملفات العقارات وجهات الاتصال */
+  'properties.view',
+  'properties.manage',
+  /** دمج السجلات المكررة (عملاء وعقارات) */
+  'records.merge',
+  /** إدارة المحتوى: الأسئلة الشائعة والمقالات والصفحات والإعلانات */
+  'cms.manage',
+  /** تصدير البيانات (Excel/CSV/JSON) — يُسجَّل في سجل التدقيق */
+  'data.export',
+  /** توزيع الزيارات على الفرق وتغيير مواعيدها */
+  'visits.assign',
+  /** رؤية كل الزيارات (بدونها يرى الفني زياراته فقط) */
+  'visits.all',
+  /** تعبئة التقرير الفني وإرساله للمراجعة */
+  'reports.fill',
+  /** المراجعة والاعتماد الفني */
+  'reports.review',
+  /** الاعتماد النهائي للإصدار وتعديل أوزان التقييم ونماذج الفحص */
+  'reports.approve',
+  /** إنشاء عروض الأسعار وإرسالها */
+  'quotes.manage',
+  /** اعتماد عروض الأسعار للإرسال */
+  'quotes.approve',
+  'projects.view',
+  'projects.manage',
+  /** المعدات والعهد */
+  'equipment.manage',
+  /** المواد والمخزون والموردون */
+  'inventory.manage',
+  /** المالية: العرض، الإنشاء، الاعتماد (منفصلة) */
+  'finance.view',
+  'finance.create',
+  'finance.approve',
+  /** الموظفون والحضور والتقييمات */
+  'hr.view',
+  'hr.manage',
+  /** الرواتب والمستحقات (حساسة) */
+  'salaries.view',
+  /** التسويق والعملاء المحتملون */
+  'crm.manage',
+  /** اشتراكات FARJAR CARE */
+  'care.manage',
+  /** لوحات التحليل ومؤشرات الأداء و80/20 */
+  'analytics.view',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -49,6 +94,46 @@ const ALL = [...PERMISSIONS] as Permission[];
 
 /** صلاحيات لا تُمنح إلا للـ Super Admin (منع رفع الصلاحيات) */
 const SUPER_ONLY: Permission[] = ['users.manage', 'insights.view', 'rewards.manage'];
+
+/**
+ * الأدوار الوظيفية في FARJAR OS (البند 18): كل دور حزمة صلاحيات افتراضية قابلة للتعديل لكل مستخدم.
+ * المالك يأخذ دور ADMIN (كل الصلاحيات)، وباقي الأدوار STAFF بالصلاحيات المذكورة.
+ */
+export const JOB_ROLES = {
+  OWNER: { label: 'مالك النظام', perms: [] as string[] },
+  PARTNER: {
+    label: 'شريك',
+    perms: ['dashboard.view', 'analytics.view', 'reports.view', 'finance.view', 'projects.view', 'properties.view', 'customers.view', 'hr.view', 'audit.view'],
+  },
+  EXECUTIVE: {
+    label: 'مدير تنفيذي',
+    perms: [
+      'dashboard.view', 'analytics.view', 'reports.view', 'customers.view', 'customers.manage', 'properties.view', 'properties.manage', 'records.merge',
+      'services.requests', 'services.manage', 'visits.assign', 'visits.all', 'reports.review', 'reports.approve', 'quotes.manage', 'quotes.approve',
+      'projects.view', 'projects.manage', 'equipment.manage', 'inventory.manage', 'finance.view', 'finance.approve', 'hr.view', 'hr.manage',
+      'crm.manage', 'care.manage', 'cms.manage', 'data.export', 'audit.view', 'corporate.manage', 'settings.manage', 'payments.view',
+    ],
+  },
+  DEPT_MANAGER: {
+    label: 'مدير قسم',
+    perms: ['dashboard.view', 'customers.view', 'properties.view', 'services.requests', 'visits.assign', 'visits.all', 'reports.review', 'projects.view', 'projects.manage', 'equipment.manage', 'hr.view'],
+  },
+  TECH_SUPERVISOR: {
+    label: 'مشرف فني',
+    perms: ['dashboard.view', 'customers.view', 'properties.view', 'services.requests', 'visits.assign', 'visits.all', 'reports.fill', 'reports.review', 'quotes.manage', 'projects.view', 'projects.manage', 'equipment.manage'],
+  },
+  TECHNICIAN: { label: 'فني / مفتش', perms: ['reports.fill'] },
+  TEAM_LEAD: { label: 'قائد فريق', perms: ['reports.fill', 'projects.view'] },
+  WORKER: { label: 'عامل', perms: ['projects.view'] },
+  ACCOUNTANT: { label: 'محاسب', perms: ['dashboard.view', 'customers.view', 'finance.view', 'finance.create', 'payments.view', 'payments.manage', 'salaries.view', 'projects.view', 'data.export', 'reports.view'] },
+  MARKETING: { label: 'موظف تسويق', perms: ['dashboard.view', 'crm.manage', 'customers.view', 'cms.manage', 'analytics.view'] },
+  CUSTOMER_SERVICE: {
+    label: 'خدمة عملاء',
+    perms: ['dashboard.view', 'customers.view', 'customers.manage', 'properties.view', 'properties.manage', 'services.requests', 'crm.manage', 'care.manage', 'payments.view'],
+  },
+} as const;
+export type JobRole = keyof typeof JOB_ROLES;
+export const JOB_ROLE_KEYS = Object.keys(JOB_ROLES) as JobRole[];
 
 /** ما يمكن منحه لكل دور (الحد الأقصى) */
 const ALLOWED: Record<UserRole, Permission[]> = {

@@ -25,30 +25,43 @@ export const CLIENT_TYPE_AR: Record<ClientType, string> = {
 
 export const SR_STATUS_AR: Record<ServiceRequestStatus, string> = {
   NEW: 'طلب جديد',
-  PENDING_CONFIRMATION: 'بانتظار تأكيد الحجز',
+  AWAITING_CONTACT: 'بانتظار التواصل',
+  CONTACTED: 'تم التواصل',
+  PENDING_CONFIRMATION: 'بانتظار تأكيد الموعد',
   CONFIRMED: 'تم تأكيد الحجز',
-  TECH_ASSIGNED: 'تم تعيين الفني',
-  VISIT_IN_PROGRESS: 'الزيارة قيد التنفيذ',
-  INSPECTED: 'تمت المعاينة',
-  REPORT_IN_PROGRESS: 'التقرير الفني قيد الإعداد',
-  REPORT_SENT: 'تم إرسال التقرير أو عرض السعر',
+  TECH_ASSIGNED: 'تم تعيين الفريق',
+  EN_ROUTE: 'الفريق في الطريق',
+  VISIT_IN_PROGRESS: 'بدأت الزيارة',
+  INSPECTED: 'اكتملت الزيارة',
+  REPORT_IN_PROGRESS: 'بانتظار التقرير',
+  REPORT_IN_REVIEW: 'التقرير قيد المراجعة',
+  REPORT_SENT: 'التقرير معتمد',
   AWAITING_APPROVAL: 'بانتظار موافقة العميل على الإصلاح',
   REPAIR_APPROVED: 'تم اعتماد الإصلاح',
   REPAIR_IN_PROGRESS: 'أعمال الإصلاح قيد التنفيذ',
   WORK_DONE: 'تم إنجاز العمل',
   CLOSED: 'تم إغلاق الطلب',
   CANCELLED: 'ملغي',
+  POSTPONED: 'مؤجل',
+  VISIT_FAILED: 'لم يتمكن الفريق من تنفيذ الزيارة',
 };
+
+/** حالات جانبية تخرج من التسلسل — يجب تسجيل سببها (البند خامسًا/2) */
+export const SR_SIDE_STATUSES: ServiceRequestStatus[] = ['CANCELLED', 'POSTPONED', 'VISIT_FAILED'];
 
 /** ترتيب المراحل — للتقدّم التلقائي (لا يُرجع الطلب لمرحلة سابقة) */
 export const SR_FLOW: ServiceRequestStatus[] = [
   'NEW',
+  'AWAITING_CONTACT',
+  'CONTACTED',
   'PENDING_CONFIRMATION',
   'CONFIRMED',
   'TECH_ASSIGNED',
+  'EN_ROUTE',
   'VISIT_IN_PROGRESS',
   'INSPECTED',
   'REPORT_IN_PROGRESS',
+  'REPORT_IN_REVIEW',
   'REPORT_SENT',
   'AWAITING_APPROVAL',
   'REPAIR_APPROVED',
@@ -61,7 +74,7 @@ export const SR_FLOW: ServiceRequestStatus[] = [
 export const VISITED: ServiceRequestStatus[] = SR_FLOW.slice(SR_FLOW.indexOf('INSPECTED'));
 
 /** العميل يستطيع الإلغاء قبل تأكيد الموعد فقط */
-export const CUSTOMER_CANCELLABLE: ServiceRequestStatus[] = ['NEW', 'PENDING_CONFIRMATION'];
+export const CUSTOMER_CANCELLABLE: ServiceRequestStatus[] = ['NEW', 'AWAITING_CONTACT', 'CONTACTED', 'PENDING_CONFIRMATION', 'POSTPONED'];
 
 export const isBefore = (a: ServiceRequestStatus, b: ServiceRequestStatus) => SR_FLOW.indexOf(a) >= 0 && SR_FLOW.indexOf(a) < SR_FLOW.indexOf(b);
 

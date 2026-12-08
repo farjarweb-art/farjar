@@ -18,6 +18,8 @@ import {
 } from '../../components/ui';
 import { DeliveryStatusTag } from '../../components/delivery/Tags';
 import { RfqTab } from './RfqList';
+import { PropertiesTab } from './Properties';
+import { STORE_ENABLED } from '../../lib/features';
 import { ServiceRequestsTab } from './ServiceRequests';
 import { RewardsTab } from './RewardsTab';
 import { DeliveryTimeline } from '../../components/delivery/Timeline';
@@ -132,12 +134,17 @@ type Overview = {
 const PROGRESS: RequestStatus[] = ['NEW', 'UNDER_REVIEW', 'PRICED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'];
 const CONTRACT_STATUS: Record<OContract['status'], string> = { ACTIVE: 'ساري', EXPIRED: 'منتهي', CANCELLED: 'ملغي' };
 
-type TabKey = 'bookings' | 'services' | 'orders' | 'rfqs' | 'corporate' | 'tenders' | 'files' | 'payments' | 'rewards';
+type TabKey = 'properties' | 'bookings' | 'services' | 'orders' | 'rfqs' | 'corporate' | 'tenders' | 'files' | 'payments' | 'rewards';
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'bookings', label: 'الحجوزات' },
-  { key: 'services', label: 'المعاينات والصيانة' },
-  { key: 'orders', label: 'الطلبات' },
-  { key: 'rfqs', label: 'عروض الأسعار' },
+  { key: 'services', label: 'الزيارات والصيانة' },
+  { key: 'properties', label: 'عقاراتي' },
+  { key: 'bookings', label: 'حجوزات سابقة' },
+  ...(STORE_ENABLED
+    ? ([
+        { key: 'orders', label: 'الطلبات' },
+        { key: 'rfqs', label: 'عروض الأسعار' },
+      ] as { key: TabKey; label: string }[])
+    : []),
   { key: 'corporate', label: 'الشركات والعقود' },
   { key: 'tenders', label: 'العطاءات' },
   { key: 'files', label: 'الملفات' },
@@ -167,10 +174,11 @@ export default function Account() {
 
 function AccountView({ customer }: { customer: CustomerMe }) {
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'bookings') as TabKey;
+  const tab = (TABS.find((t) => t.key === params.get('tab'))?.key ?? 'services') as TabKey;
   const { data, error, loading, reload } = useAsync(() => api.get<Overview>('/account/overview'), [customer.id], `account/${customer.id}`);
 
   const counts: Record<TabKey, number> = {
+    properties: 0,
     bookings: data?.bookings.length ?? 0,
     services: 0,
     orders: data?.orders.length ?? 0,
@@ -233,7 +241,7 @@ function AccountView({ customer }: { customer: CustomerMe }) {
                   id={`tab-${t.key}`}
                   aria-selected={active}
                   aria-controls={`panel-${t.key}`}
-                  onClick={() => setParams(t.key === 'bookings' ? {} : { tab: t.key }, { replace: true })}
+                  onClick={() => setParams(t.key === 'services' ? {} : { tab: t.key }, { replace: true })}
                   className={cx(
                     'flex min-h-[48px] shrink-0 items-center gap-2 border-b-2 px-3 text-[15px] transition-colors',
                     active ? 'border-brand-700 font-semibold text-ink dark:border-brand-300' : 'border-transparent text-muted hover:text-ink',
@@ -258,6 +266,7 @@ function AccountView({ customer }: { customer: CustomerMe }) {
             <ErrorState message={error.status === 401 ? 'انتهت الجلسة. سجّل الدخول مرة أخرى.' : error.message} onRetry={reload} />
           ) : data ? (
             <>
+              {tab === 'properties' && <PropertiesTab />}
               {tab === 'bookings' && <BookingsTab items={data.bookings} />}
               {tab === 'services' && <ServiceRequestsTab />}
               {tab === 'orders' && <OrdersTab items={data.orders} />}

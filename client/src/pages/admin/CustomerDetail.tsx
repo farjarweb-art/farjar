@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAdmin } from '../../context/AdminAuth';
 import { hasPerm } from '../../context/Auth';
 import { ConfirmDialog } from '../../components/admin/ConfirmDialog';
+import { CustomerPicker, type PickedCustomer } from '../../components/admin/CustomerPicker';
 import { FileUploadForm } from '../../components/admin/FileUploadForm';
 import { useAdminQuery, useMutation } from '../../components/admin/hooks';
 import { CONTRACT_STATUS_LABEL } from '../../components/admin/labels';
@@ -11,7 +12,7 @@ import { FilesList, PaymentsList } from '../../components/admin/RecordLists';
 import type { CustomerDetail as Customer } from '../../components/admin/types';
 import { AdminPage, DetailSkeleton, Panel } from '../../components/admin/ui';
 import { GrantDialog } from './Vendors';
-import { Button, ButtonA, ButtonLink, ErrorState, Icon, Input, StatusBadge, Tag, Textarea } from '../../components/ui';
+import { Button, ButtonA, ButtonLink, ErrorState, Icon, Input, Modal, StatusBadge, Tag, Textarea } from '../../components/ui';
 import { api } from '../../lib/api';
 import { BOOKING_TYPE_LABEL, CORPORATE_TYPE_LABEL, cx, displayPhone, formatDate, formatJOD } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/useAsync';
@@ -28,6 +29,8 @@ export default function CustomerDetail() {
   const navigate = useNavigate();
   const { admin } = useAdmin();
   const canDelete = hasPerm(admin, 'customers.manage');
+  const canMerge = hasPerm(admin, 'records.merge');
+  const [merging, setMerging] = useState(false);
   const c = q.data;
   useDocumentTitle(c?.name ?? 'عميل');
 
@@ -85,6 +88,11 @@ export default function CustomerDetail() {
           <ButtonA href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" variant="whatsapp" size="sm">
             <Icon name="whatsapp" className="h-4 w-4" /> واتساب
           </ButtonA>
+          {canMerge && (
+            <Button variant="outline" size="sm" onClick={() => setMerging(true)}>
+              دمج حساب مكرر
+            </Button>
+          )}
           {canDelete && (
             <Button variant="ghost" size="sm" className="text-danger" onClick={() => setDeleting(true)}>
               <Icon name="trash" className="h-4 w-4" /> حذف الحساب
@@ -116,6 +124,8 @@ export default function CustomerDetail() {
         {c.vendor && <p className="mt-2 text-danger">هذا العميل مالك المتجر «{c.vendor.name}» — سيُعلَّق المتجر وتختفي منتجاته من السوق.</p>}
         <p className="mt-2 font-semibold text-danger">لا يمكن التراجع عن هذه العملية.</p>
       </ConfirmDialog>
+      {merging && <MergeDialog keepId={c.id} keepName={c.name} onClose={() => setMerging(false)} onDone={q.reload} />}
+      <CustomerProperties customerId={c.id} />
       <div className="mb-6 grid grid-cols-3 gap-3">
         {(
           [
@@ -401,5 +411,73 @@ function VendorPanel({ customer: c, onChanged }: { customer: Customer; onChanged
         </>
       )}
     </Panel>
+  );
+}
+
+/** عقارات العميل (ملفاتها مستقلة — العميل قد يملك أو يدير أكثر من عقار) */
+function CustomerProperties({ customerId }: { customerId: string }) {
+  const { admin } = useAdmin();
+  const can = hasPerm(admin, 'properties.view', 'properties.manage');
+  const q = useAdminQuery(
+    () => (can ? api.get<{ items: { id: string; code: string; title: string; area: string; contacts: { relation: string }[] }[] }>('/admin/properties', { customerId, pageSize: 50 }) : Promise.resolve(null)),
+    [customerId, can],
+  );
+  if (!can || !q.data?.items.length) return null;
+  return (
+    <Panel title={`العقارات (${q.data.items.length})`} className="mb-6" bodyClassName="p-0">
+      <ul className="divide-y divide-line">
+        {q.data.items.map((p) => (
+          <li key={p.id}>
+            <Link to={`/admin/properties/${p.id}`} className="flex items-center justify-between gap-2 px-4 py-3 hover:bg-subtle/60">
+              <span>
+                <span className="block font-semibold">{p.title}</span>
+                <span className="ltr text-xs text-muted">{p.code}</span>
+              </span>
+              <span className="text-sm text-muted">{p.area}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/** دمج حساب مكرر في هذا الحساب: كل السجلات تنتقل، ويُحفظ أثر الدمج */
+function MergeDialog({ keepId, keepName, onClose, onDone }: { keepId: string; keepName: string; onClose: () => void; onDone: () => void }) {
+  const m = useMutation();
+  const [dup, setDup] = useState<PickedCustomer | null>(null);
+  const [reason, setReason] = useState('');
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`دمج حساب مكرر في «${keepName}»`}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button
+            variant="danger"
+            loading={m.busy}
+            disabled={!dup || dup.id === keepId}
+            onClick={async () => {
+              if (await m.run('merge', () => api.post('/admin/customers/merge', { keepId, mergeId: dup!.id, reason }), 'تم الدمج')) {
+                onDone();
+                onClose();
+              }
+            }}
+          >
+            دمج
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-sm text-muted">
+          تنتقل كل الزيارات والعقارات والعقود والدفعات من الحساب المكرر إلى هذا الحساب، ويُغلق الحساب المكرر مع حفظ نسخته وسبب الدمج في السجل.
+        </p>
+        <CustomerPicker label="الحساب المكرر" value={dup} onChange={setDup} />
+        <Input label="سبب الدمج" value={reason} onChange={(e) => setReason(e.target.value)} error={m.fieldErrors.reason} />
+      </div>
+    </Modal>
   );
 }

@@ -2,20 +2,20 @@ import { Prisma, type ServiceRequestStatus } from '@prisma/client';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { audit } from '../../lib/audit';
-import { asyncHandler, badRequest, notFound, ok } from '../../lib/http';
+import { asyncHandler, badRequest, conflict, notFound, ok } from '../../lib/http';
 import { prisma } from '../../lib/prisma';
 import { ammanToUtc } from '../../lib/time';
 import { memoryUpload, uploadGuard } from '../../middleware/upload';
 import { notify } from '../../services/notifications.service';
 import { effectiveTotal, onsiteOptions, priceOnsite } from '../../services/servicePricing';
-import { CLIENT_TYPE_AR, REQUEST_TYPE_AR, SR_FLOW, SR_STATUS_AR, VISITED, advanceStatus, logEvent } from '../../services/siteServices.service';
+import { CLIENT_TYPE_AR, REQUEST_TYPE_AR, SR_FLOW, SR_STATUS_AR, SR_SIDE_STATUSES, VISITED, advanceStatus, logEvent } from '../../services/siteServices.service';
 import { POLICIES, deleteStored, validateAndStore, validateFile } from '../../services/upload.service';
 import { dateField, timeField } from '../../validators/common';
 
 /** إدارة طلبات المعاينات والصيانة: الحالة، الفني، الموعد، سجل الأعمال، التقرير الفني، وعروض أسعار الإصلاح */
 export const serviceRequestsAdminRouter = Router();
 
-const STATUSES = [...SR_FLOW, 'CANCELLED'] as unknown as [ServiceRequestStatus, ...ServiceRequestStatus[]];
+const STATUSES = [...SR_FLOW, 'CANCELLED', 'POSTPONED', 'VISIT_FAILED'] as unknown as [ServiceRequestStatus, ...ServiceRequestStatus[]];
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const actor = (req: Request) => ({ id: req.auth!.sub, name: req.auth!.name });
 
@@ -169,7 +169,24 @@ const patchInput = z.object({
   time: timeField.optional(),
   adminNotes: z.string().trim().max(3000).nullable().optional(),
   note: z.string().trim().max(1000).optional(),
+  /** تجاوز تنبيه تعارض موعد الفني بعد رؤيته */
+  allowConflict: z.boolean().default(false),
 });
+
+/** زيارات أخرى للفني نفسه تتقاطع مع هذا الموعد (ساعتان قبله وبعده) */
+async function techConflicts(technicianId: string, at: Date, exceptId: string) {
+  const win = 110 * 60 * 1000; // أقل من الفاصل بين فترتين متتاليتين (ساعتان)
+  return prisma.serviceRequest.findMany({
+    where: {
+      id: { not: exceptId },
+      technicianId,
+      deletedAt: null,
+      status: { notIn: ['CANCELLED', 'POSTPONED', 'VISIT_FAILED', 'CLOSED'] },
+      scheduledAt: { gt: new Date(at.getTime() - win), lt: new Date(at.getTime() + win) },
+    },
+    select: { id: true, number: true, scheduledAt: true, name: true },
+  });
+}
 
 serviceRequestsAdminRouter.patch(
   '/:id',
@@ -177,6 +194,19 @@ serviceRequestsAdminRouter.patch(
     const input = patchInput.parse(req.body);
     const r = await load(req.params.id);
     if ((input.date && !input.time) || (!input.date && input.time)) throw badRequest('حدد التاريخ والوقت معًا');
+    if (input.status && SR_SIDE_STATUSES.includes(input.status) && input.status !== r.status && (input.note ?? '').length < 3) {
+      throw badRequest('اكتب سبب الإلغاء أو التأجيل أو تعذّر التنفيذ', { field: 'note' });
+    }
+    if (input.technicianId !== undefined && input.technicianId && input.technicianId !== r.technicianId && !req.auth!.perms.includes('visits.assign') && !req.auth!.perms.includes('services.requests')) {
+      throw badRequest('لا تملك صلاحية توزيع الزيارات');
+    }
+    // منع تعارض مواعيد الفني نفسه دون تنبيه واضح (البند 22/1)
+    const techId = input.technicianId === undefined ? r.technicianId : input.technicianId;
+    const at = input.date && input.time ? ammanToUtc(input.date, input.time) : r.scheduledAt;
+    if (techId && !input.allowConflict && (input.technicianId !== undefined || input.date)) {
+      const clash = await techConflicts(techId, at, r.id);
+      if (clash.length) throw conflict(`للفني زيارة أخرى قريبة من هذا الموعد: #${clash.map((c) => c.number).join('، #')}`, { code: 'TECH_CONFLICT', clashes: clash });
+    }
     const a = actor(req);
     const messages: string[] = [];
     await prisma.$transaction(async (tx) => {
@@ -200,7 +230,7 @@ serviceRequestsAdminRouter.patch(
         }
       }
       if (input.status && input.status !== status) {
-        await tx.serviceRequest.update({ where: { id: r.id }, data: { status: input.status } });
+        await tx.serviceRequest.update({ where: { id: r.id }, data: { status: input.status, statusReason: SR_SIDE_STATUSES.includes(input.status) ? input.note ?? null : null } });
         await logEvent(tx, r.id, { kind: 'status', from: status, to: input.status, note: input.note, actorId: a.id, actorName: a.name });
         messages.push(`حالة طلبك: ${SR_STATUS_AR[input.status]}`);
       } else if (input.note) {
@@ -209,7 +239,11 @@ serviceRequestsAdminRouter.patch(
       if (input.adminNotes !== undefined) await tx.serviceRequest.update({ where: { id: r.id }, data: { adminNotes: input.adminNotes || null } });
     });
     if (messages.length) await tellCustomer(r, `طلب المعاينة #${r.number}`, messages.join('\n'));
-    await audit({ actorType: 'admin', actorId: a.id, action: 'update', entity: 'service_request', entityId: r.id, meta: input as Prisma.InputJsonValue });
+    await audit({
+      actorType: 'admin', actorId: a.id, action: 'update', entity: 'service_request', entityId: r.id, meta: input as Prisma.InputJsonValue,
+      before: { status: r.status, technicianId: r.technicianId, scheduledAt: r.scheduledAt.toISOString() },
+      reason: input.note ?? null,
+    });
     ok(res, { id: r.id });
   }),
 );

@@ -161,6 +161,22 @@ export default function ServiceBook() {
 
   useAccountPrefill((x) => setV((y) => ({ ...y, name: y.name || x.name, phone: y.phone || x.localPhone })));
 
+  // الحجز لعقار مسجّل في الحساب (من صفحة العقار): يُربط الطلب بملفه ويُعبّأ عنوانه
+  const propertyId = params.get('property') ?? '';
+  const [linked, setLinked] = useState<{ id: string; title: string; code: string } | null>(null);
+  useEffect(() => {
+    if (!propertyId) return;
+    api
+      .get<{ id: string; title: string; code: string; area: string; address: string }>(`/account/properties/${propertyId}`)
+      .then((p) => {
+        setLinked(p);
+        setV((x) => ({ ...x, area: x.area || p.area, address: x.address || p.address }));
+      })
+      .catch(() => setLinked(null));
+  }, [propertyId]);
+  // مصدر وصول العميل ومعلمات الحملة (UTM) — لتحليل التسويق
+  const utm = Object.fromEntries([...params.entries()].filter(([k]) => k.startsWith('utm_')).map(([k, x]) => [k, x.slice(0, 200)]));
+
   const property = PROPERTIES.find((p) => p.label === v.propertyType);
   const audience: Audience = tab;
   const properties = PROPERTIES.filter((p) => p.audience === tab);
@@ -381,6 +397,9 @@ export default function ServiceBook() {
       const payload = {
         ...quoteBody,
         ownership: v.ownership || undefined,
+        propertyId: linked?.id,
+        source: utm.utm_source ? `campaign:${utm.utm_source}` : 'website',
+        utm: Object.keys(utm).length ? utm : undefined,
         requestType: v.requestType,
         name: v.name.trim(),
         phone: v.phone.trim(),
@@ -457,6 +476,11 @@ export default function ServiceBook() {
         <div className="container py-7 md:py-10">
           <Breadcrumbs items={[{ to: '/services', label: 'الخدمات والمعاينات' }, ...(s ? [{ to: `/services/${s.slug}`, label: s.name }] : []), { label: 'الحجز' }]} className="mb-4" />
           <h1 className="max-w-4xl text-[1.625rem] leading-snug md:text-[2.125rem]">{s ? s.name : 'احجز زيارة كشف فني'}</h1>
+          {linked && (
+            <p className="mt-2 inline-flex items-center gap-2 rounded-lg bg-success/10 px-3 py-1.5 text-sm text-success">
+              الحجز لعقارك: <b>{linked.title}</b> <span className="ltr">{linked.code}</span>
+            </p>
+          )}
           <p className="mt-2 max-w-2xl text-muted">زيارة الكشف الفني الأساسي تشمل تقريرًا بحالة الموقع وعرض سعر للأعمال المطلوبة. ترى المبلغ النهائي قبل التأكيد.</p>
         </div>
       </header>

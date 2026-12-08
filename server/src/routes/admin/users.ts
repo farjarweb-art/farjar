@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { audit } from '../../lib/audit';
 import { asyncHandler, badRequest, conflict, notFound, ok } from '../../lib/http';
 import { pageArgs, paged, paginationSchema } from '../../lib/pagination';
-import { PERMISSIONS, ROLE_DEFAULTS, allowedFor, effectivePermissions, sanitizePermissions } from '../../lib/permissions';
+import { JOB_ROLES, JOB_ROLE_KEYS, PERMISSIONS, ROLE_DEFAULTS, allowedFor, effectivePermissions, sanitizePermissions, type JobRole } from '../../lib/permissions';
 import { prisma } from '../../lib/prisma';
 import { isWeakPassword } from '../../validators/common';
 import { USERNAME_RE } from '../auth';
@@ -26,6 +26,8 @@ const userSelect = {
   phone: true,
   role: true,
   permissions: true,
+  jobRole: true,
+  mfaEnabledAt: true,
   active: true,
   lastLoginAt: true,
   createdAt: true,
@@ -56,6 +58,8 @@ const baseInput = z.object({
     .optional()
     .transform((v) => v || null),
   role: z.enum(ROLES),
+  /** الدور الوظيفي في FARJAR OS: يحدد الصلاحيات الافتراضية */
+  jobRole: z.enum(JOB_ROLE_KEYS as [JobRole, ...JobRole[]]).nullable().optional(),
   permissions: z.array(z.string().max(60)).max(PERMISSIONS.length).optional(),
   active: z.boolean().default(true),
   /** مناطق عمل موظف التوصيل */
@@ -67,6 +71,7 @@ usersRouter.get('/permissions', (_req, res) => {
   ok(res, {
     permissions: PERMISSIONS,
     roles: Object.fromEntries(ROLES.map((r) => [r, { allowed: allowedFor(r), defaults: ROLE_DEFAULTS[r] }])),
+    jobRoles: Object.fromEntries(JOB_ROLE_KEYS.map((k) => [k, { label: JOB_ROLES[k].label, role: k === 'OWNER' ? 'ADMIN' : 'STAFF', perms: sanitizePermissions(k === 'OWNER' ? 'ADMIN' : 'STAFF', [...JOB_ROLES[k].perms]) }])),
   });
 });
 
@@ -109,6 +114,18 @@ usersRouter.get(
   }),
 );
 
+/** الفني والمشرف وقائد الفريق: سجل فني مرتبط بحسابه ليظهر في توزيع الزيارات ويفتح زياراته */
+async function syncTechnician(tx: Prisma.TransactionClient, userId: string, jobRole: JobRole | null, name: string, phone: string, active: boolean) {
+  const tech = await tx.technician.findUnique({ where: { userId } });
+  const isTech = jobRole === 'TECHNICIAN' || jobRole === 'TEAM_LEAD' || jobRole === 'TECH_SUPERVISOR';
+  if (isTech) {
+    if (tech) await tx.technician.update({ where: { id: tech.id }, data: { name, phone, active } });
+    else await tx.technician.create({ data: { name, phone, userId, active, specialty: JOB_ROLES[jobRole].label } });
+  } else if (tech) {
+    await tx.technician.update({ where: { id: tech.id }, data: { active: false } });
+  }
+}
+
 const ACTIVE_STATUSES: DeliveryStatus[] = ['PICKUP_ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'ARRIVED', 'RESCHEDULED'];
 
 async function assertUnique(data: { username?: string; email?: string | null }, exceptId?: string) {
@@ -130,10 +147,15 @@ usersRouter.post(
   asyncHandler(async (req, res) => {
     const input = baseInput.extend({ password: passwordField }).parse(req.body);
     await assertUnique(input);
-    const permissions = input.permissions ? sanitizePermissions(input.role, input.permissions) : ROLE_DEFAULTS[input.role];
+    const permissions = input.permissions
+      ? sanitizePermissions(input.role, input.permissions)
+      : input.jobRole
+        ? sanitizePermissions(input.role, [...JOB_ROLES[input.jobRole].perms])
+        : ROLE_DEFAULTS[input.role];
     const user = await prisma.$transaction(async (tx) => {
       const u = await tx.user.create({
         data: {
+          jobRole: input.jobRole ?? null,
           name: input.name,
           username: input.username,
           phone: input.phone ?? null,
@@ -144,6 +166,7 @@ usersRouter.post(
           passwordHash: await bcrypt.hash(input.password, 11),
         },
       });
+      await syncTechnician(tx, u.id, input.jobRole ?? null, input.name, input.phone ?? '', input.active);
       if (input.role === 'DRIVER') {
         await tx.driver.create({
           data: { name: input.name, phone: input.phone ?? '', userId: u.id, areas: input.areas ?? null, status: input.active ? 'ACTIVE' : 'INACTIVE' },
@@ -172,8 +195,9 @@ usersRouter.patch(
     const input = baseInput.partial().extend({ password: passwordField.optional() }).parse(req.body);
     const current = await prisma.user.findUnique({ where: { id: req.params.id }, include: { driver: true } });
     if (!current || current.deletedAt) throw notFound('المستخدم غير موجود');
-    if (current.id === req.auth!.sub && (input.role && input.role !== current.role || input.active === false)) {
-      throw badRequest('لا يمكنك تغيير دورك أو إيقاف حسابك بنفسك');
+    // لا يمنح المستخدم نفسه صلاحيات أعلى ولا يغيّر دوره (البند 22/25)
+    if (current.id === req.auth!.sub && ((input.role && input.role !== current.role) || input.active === false || input.permissions || (input.jobRole !== undefined && input.jobRole !== current.jobRole))) {
+      throw badRequest('لا يمكنك تغيير دورك أو صلاحياتك أو إيقاف حسابك بنفسك');
     }
     await assertNotLastAdmin(current.id, input.role, input.active);
     await assertUnique({ username: input.username, email: input.email ?? undefined }, current.id);
@@ -183,7 +207,9 @@ usersRouter.patch(
         ? []
         : input.permissions
           ? sanitizePermissions(role, input.permissions)
-          : input.role && input.role !== current.role
+          : input.jobRole && input.jobRole !== current.jobRole
+            ? sanitizePermissions(role, [...JOB_ROLES[input.jobRole].perms])
+            : input.role && input.role !== current.role
             ? ROLE_DEFAULTS[role]
             : sanitizePermissions(role, current.permissions.length ? current.permissions : ROLE_DEFAULTS[role]);
 
@@ -198,11 +224,13 @@ usersRouter.patch(
           ...(input.active !== undefined ? { active: input.active } : {}),
           role,
           permissions,
+          ...(input.jobRole !== undefined ? { jobRole: input.jobRole } : {}),
           // كلمة مرور جديدة تُنهي كل جلسات المستخدم (تتغير بصمتها)
           ...(input.password ? { passwordHash: await bcrypt.hash(input.password, 11) } : {}),
         },
       });
       const active = input.active ?? current.active;
+      await syncTechnician(tx, current.id, input.jobRole !== undefined ? input.jobRole : (current.jobRole as JobRole | null), input.name ?? current.name, (input.phone !== undefined ? input.phone : current.phone) ?? '', active);
       if (role === 'DRIVER') {
         const data = {
           name: input.name ?? current.name,

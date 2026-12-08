@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { audit } from '../../lib/audit';
-import { asyncHandler, conflict, notFound, ok } from '../../lib/http';
+import { asyncHandler, badRequest, conflict, forbidden, notFound, ok } from '../../lib/http';
 import { pageArgs, paged, paginationSchema } from '../../lib/pagination';
 import { normalizePhone } from '../../lib/phone';
 import { prisma } from '../../lib/prisma';
@@ -178,5 +178,55 @@ customersRouter.delete(
       meta: { mode, records, vendor: c.vendor?.name ?? null },
     });
     ok(res, { deleted: true, mode, records, vendorSuspended: Boolean(c.vendor) });
+  }),
+);
+
+/**
+ * دمج عميلين مكررين (البند 3/2): كل السجلات المرتبطة تنتقل للعميل المُبقى،
+ * والمكرر يُحذف حذفًا ناعمًا مع حفظ نسخته وسبب الدمج في سجل الدمج.
+ */
+customersRouter.post(
+  '/merge',
+  asyncHandler(async (req, res) => {
+    if (!req.auth!.perms.includes('records.merge')) throw forbidden('دمج السجلات يحتاج صلاحية خاصة');
+    const { keepId, mergeId, reason } = z
+      .object({ keepId: z.string().max(40), mergeId: z.string().max(40), reason: z.string().trim().min(3, 'اكتب سبب الدمج').max(300) })
+      .parse(req.body);
+    if (keepId === mergeId) throw badRequest('اختر عميلين مختلفين');
+    const [keep, dup] = await Promise.all([
+      prisma.customer.findFirst({ where: { id: keepId, deletedAt: null } }),
+      prisma.customer.findFirst({ where: { id: mergeId, deletedAt: null }, include: { propertyLinks: true } }),
+    ]);
+    if (!keep || !dup) throw notFound('العميل غير موجود');
+    const move = { where: { customerId: dup.id }, data: { customerId: keep.id } };
+    await prisma.$transaction(async (tx) => {
+      await tx.serviceRequest.updateMany(move);
+      await tx.booking.updateMany(move);
+      await tx.order.updateMany(move);
+      await tx.corporateRequest.updateMany(move);
+      await tx.contract.updateMany(move);
+      await tx.tender.updateMany(move);
+      await tx.quoteFile.updateMany(move);
+      await tx.payment.updateMany(move);
+      await tx.rfq.updateMany(move);
+      await tx.supplierReview.updateMany(move);
+      await tx.couponRedemption.updateMany(move);
+      await tx.loyaltyPointsLedger.updateMany(move);
+      for (const l of dup.propertyLinks) {
+        const exists = await tx.propertyContact.findUnique({ where: { propertyId_customerId: { propertyId: l.propertyId, customerId: keep.id } } });
+        if (exists) await tx.propertyContact.update({ where: { id: l.id }, data: { revokedAt: new Date() } });
+        else await tx.propertyContact.update({ where: { id: l.id }, data: { customerId: keep.id } });
+      }
+      // الهاتف والبريد فريدان: يُحرَّران من السجل المدموج
+      await tx.customer.update({
+        where: { id: dup.id },
+        data: { deletedAt: new Date(), phone: `merged:${dup.id}`, email: null, notes: `${dup.notes ?? ''}\n[مدموج في ${keep.id}]`.trim() },
+      });
+      await tx.mergeLog.create({
+        data: { entity: 'customer', keptId: keep.id, mergedId: dup.id, snapshot: { id: dup.id, name: dup.name, phone: dup.phone, email: dup.email, notes: dup.notes }, reason, actorId: req.auth!.sub },
+      });
+    });
+    await audit({ actorType: 'admin', actorId: req.auth!.sub, action: 'merge', entity: 'customer', entityId: keep.id, before: { mergedId: dup.id, phone: dup.phone, name: dup.name }, reason });
+    ok(res, { merged: true, keptId: keep.id });
   }),
 );

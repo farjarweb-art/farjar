@@ -73,6 +73,10 @@ export type AuditLog = {
   entity: string;
   entityId: string | null;
   meta: unknown;
+  before?: unknown;
+  after?: unknown;
+  reason?: string | null;
+  ip?: string | null;
   createdAt: string;
   actor: { name: string } | null;
 };

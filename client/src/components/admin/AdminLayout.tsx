@@ -7,6 +7,7 @@ import { cx } from '../../lib/format';
 import { Logo } from '../layout/Logo';
 import { Icon } from '../ui';
 import { useAdminQuery } from './hooks';
+import { GlobalSearch } from './GlobalSearch';
 import { LiveProvider, useLive } from './live';
 import type { DashboardStats } from './types';
 import { LangSwitch, useI18n, type MessageKey } from '../../lib/i18n';
@@ -18,59 +19,42 @@ type NavItem = { to: string; label: string; k?: MessageKey; end?: boolean; badge
 const NAV: { group?: string; items: NavItem[] }[] = [
   { items: [{ to: '/admin', label: 'لوحة التحكم', end: true, perm: ['dashboard.view'] }] },
   {
-    group: 'أداء المنصة والتميز',
+    group: 'العملاء والعقارات',
     items: [
-      { to: '/admin/insights', label: 'أداء المنصة', end: true, perm: ['insights.view'] },
-      { to: '/admin/insights/recognition', label: 'التميز الشهري', perm: ['insights.view'] },
-      { to: '/admin/insights/rewards', label: 'المكافآت والكوبونات', perm: ['insights.view'] },
-      { to: '/admin/insights/archive', label: 'أرشيف التميز', perm: ['insights.view'] },
+      { to: '/admin/customers', label: 'العملاء', perm: ['customers.view'] },
+      { to: '/admin/properties', label: 'العقارات', perm: ['properties.view', 'properties.manage'] },
     ],
   },
   {
-    group: 'العمليات',
+    group: 'التشغيل الفني',
     items: [
-      { to: '/admin/service-requests', label: 'المعاينات والصيانة', badge: (s) => s.newServiceRequests ?? 0, perm: ['services.requests'] },
+      { to: '/admin/service-requests', label: 'الحجوزات والزيارات', badge: (s) => s.newServiceRequests ?? 0, perm: ['services.requests'] },
       { to: '/admin/packages', label: 'إدارة الباقات', perm: ['services.manage'] },
       { to: '/admin/site-services', label: 'الخدمات والأسعار', perm: ['services.requests', 'services.manage'] },
-      { to: '/admin/bookings', label: 'الحجوزات', badge: (s) => s.newBookings, perm: ['bookings.manage'] },
-      { to: '/admin/orders', label: 'طلبات المتجر', badge: (s) => s.newOrders, perm: ['orders.view'] },
+      { to: '/admin/technicians', label: 'الفنيون', perm: ['bookings.manage', 'services.requests'] },
+    ],
+  },
+  {
+    group: 'الشركات والعقود',
+    items: [
       { to: '/admin/corporate', label: 'طلبات الشركات', badge: (s) => s.pendingCorporate, perm: ['corporate.manage'] },
       { to: '/admin/contracts', label: 'عقود الشركات', k: 'admin.contracts', badge: (s) => s.expiringContracts, perm: ['corporate.manage'] },
       { to: '/admin/tenders', label: 'العطاءات', k: 'admin.tenders', perm: ['corporate.manage'] },
-      { to: '/admin/delivery', label: 'التوصيل والتحصيل', k: 'admin.delivery', perm: ['orders.view', 'delivery.manage', 'collections.view'] },
+      { to: '/admin/bookings', label: 'حجوزات الخدمات القديمة', badge: (s) => s.newBookings, perm: ['bookings.manage'] },
     ],
   },
   {
-    group: 'السوق الصناعي',
-    items: [
-      { to: '/admin/market', label: 'لوحة السوق', end: true, perm: ['market.view', 'market.manage'] },
-      { to: '/admin/market/rfqs', label: 'طلبات الأسعار / Leads', perm: ['market.view', 'market.manage'] },
-      { to: '/admin/market/suppliers', label: 'الموردون والاعتماد', badge: (s) => s.pendingSuppliers ?? 0, perm: ['market.view', 'market.manage'] },
-      { to: '/admin/market/plans', label: 'الباقات', perm: ['market.view', 'market.finance'] },
-      { to: '/admin/market/commissions', label: 'العمولات', perm: ['market.view', 'market.finance'] },
-      { to: '/admin/market/ads', label: 'الإعلانات', perm: ['market.view', 'market.manage'] },
-      { to: '/admin/market/invoices', label: 'الفواتير', badge: (s) => s.paymentProofs ?? 0, perm: ['market.view', 'market.finance'] },
-      { to: '/admin/market/reviews', label: 'التقييمات', perm: ['market.view', 'market.manage'] },
-    ],
-  },
-  {
-    group: 'المنتجات والكتالوج',
-    items: [
-      { to: '/admin/products', label: 'المنتجات', badge: (s) => s.pendingProducts ?? 0, perm: ['catalog.manage'] },
-      { to: '/admin/categories', label: 'الأقسام', perm: ['catalog.manage'] },
-      { to: '/admin/vendors', label: 'الموردون', perm: ['suppliers.view', 'suppliers.manage'] },
-    ],
-  },
-  {
-    group: 'الحسابات',
+    group: 'المالية والتقارير',
     items: [
       { to: '/admin/finance', label: 'المالية', perm: ['payments.view'] },
-      { to: '/admin/supplier-finance', label: 'مالية الموردين', perm: ['payments.view'] },
-      { to: '/admin/fees', label: 'نسبة فرجار', perm: ['reports.view'] },
       { to: '/admin/reports', label: 'التقارير', k: 'admin.reports', perm: ['reports.view'] },
-      { to: '/admin/customers', label: 'العملاء', perm: ['customers.view'] },
+    ],
+  },
+  {
+    group: 'المحتوى والتسويق',
+    items: [
+      { to: '/admin/content', label: 'إدارة المحتوى', perm: ['cms.manage'] },
       { to: '/admin/newsletter', label: 'النشرة البريدية', perm: ['newsletter.manage'] },
-      { to: '/admin/technicians', label: 'الفنيون', perm: ['bookings.manage'] },
     ],
   },
   {
@@ -79,6 +63,19 @@ const NAV: { group?: string; items: NavItem[] }[] = [
       { to: '/admin/users', label: 'المستخدمون والصلاحيات', perm: ['users.manage'] },
       { to: '/admin/settings', label: 'الإعدادات', perm: ['settings.manage'] },
       { to: '/admin/logs', label: 'السجلات', perm: ['audit.view'] },
+      { to: '/admin/security', label: 'أمان الحساب', perm: [] },
+    ],
+  },
+  {
+    group: 'الأرشيف (المتجر والسوق — متوقف)',
+    items: [
+      { to: '/admin/orders', label: 'طلبات المتجر', perm: ['orders.view'] },
+      { to: '/admin/products', label: 'المنتجات', perm: ['catalog.manage'] },
+      { to: '/admin/vendors', label: 'الموردون', perm: ['suppliers.view', 'suppliers.manage'] },
+      { to: '/admin/market', label: 'السوق الصناعي', end: true, perm: ['market.view', 'market.manage'] },
+      { to: '/admin/supplier-finance', label: 'مالية الموردين', perm: ['payments.view'] },
+      { to: '/admin/delivery', label: 'التوصيل والتحصيل', k: 'admin.delivery', perm: ['orders.view', 'delivery.manage', 'collections.view'] },
+      { to: '/admin/insights', label: 'أداء المنصة', end: true, perm: ['insights.view'] },
     ],
   },
 ];
@@ -87,7 +84,7 @@ function Sidebar({ stats, onNavigate }: { stats: DashboardStats | null; onNaviga
   const { t } = useI18n();
   const { admin } = useAdmin();
   // القائمة حسب صلاحيات المستخدم (RBAC)؛ المجموعة الفارغة لا تظهر
-  const groups = NAV.map((g) => ({ ...g, items: g.items.filter((n) => hasPerm(admin, ...n.perm)) })).filter((g) => g.items.length);
+  const groups = NAV.map((g) => ({ ...g, items: g.items.filter((n) => !n.perm.length || hasPerm(admin, ...n.perm)) })).filter((g) => g.items.length);
   return (
     <nav aria-label="قائمة لوحة التحكم" className="flex-1 overflow-y-auto px-3 py-4">
       {groups.map((g, gi) => (
@@ -192,7 +189,7 @@ function Shell() {
           >
             <Icon name="menu" />
           </button>
-          <span className="text-sm font-semibold lg:hidden">لوحة التحكم</span>
+          <div className="hidden flex-1 md:block"><GlobalSearch /></div>
 
           <div className="ms-auto flex items-center gap-1">
             <Link

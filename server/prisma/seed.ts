@@ -3,6 +3,7 @@
  * آمن للتشغيل أكثر من مرة (upsert).
  * لتخطي البيانات التجريبية: SEED_DEMO=false npm run seed
  */
+import { backfillProperties } from './backfillProperties';
 import 'dotenv/config';
 import { Prisma, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -273,7 +274,10 @@ async function main() {
 
   await seedServices(prisma);
 
-  if (process.env.SEED_DEMO === 'false') return;
+  if (process.env.SEED_DEMO === 'false') {
+    await backfillProperties(prisma);
+    return;
+  }
 
   // المورد الافتراضي (الشركة) — منتجات الورشة تُنسب له
   const house = await prisma.vendor.upsert({
@@ -404,6 +408,7 @@ async function main() {
     }
     console.log('✓ حجز وطلب تجريبي (دخول العميل: 0791234567 / Demo@12345)');
   }
+  await backfillProperties(prisma);
 }
 
 main()

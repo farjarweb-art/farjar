@@ -29,6 +29,10 @@ const P = {
   ServiceRequestPrint: () => import('./ServiceRequestPrint'),
   SiteServices: () => import('./SiteServices'),
   Packages: () => import('./Packages'),
+  Security: () => import('./Security'),
+  ContentAdmin: () => import('./Content'),
+  PropertyDetail: () => import('./PropertyDetail'),
+  Properties: () => import('./Properties'),
   Settings: () => import('./Settings'),
   Logs: () => import('./Logs'),
   Newsletter: () => import('./Newsletter'),
@@ -85,6 +89,10 @@ const ServiceRequestDetail = lazy(P.ServiceRequestDetail);
 const ServiceRequestPrint = lazy(P.ServiceRequestPrint);
 const SiteServices = lazy(P.SiteServices);
 const PackagesAdmin = lazy(P.Packages);
+const SecurityPage = lazy(P.Security);
+const ContentAdminPage = lazy(P.ContentAdmin);
+const PropertyDetailPage = lazy(P.PropertyDetail);
+const PropertiesPage = lazy(P.Properties);
 const Settings = lazy(P.Settings);
 const Logs = lazy(P.Logs);
 const Newsletter = lazy(P.Newsletter);
@@ -218,6 +226,10 @@ const ADMIN_PREFETCH: [RegExp, () => Promise<unknown>, boolean][] = [
   [/^\/admin\/service-requests\/[^/]+$/, P.ServiceRequestDetail, false],
   [/^\/admin\/site-services/, P.SiteServices, false],
     [/^\/admin\/packages/, P.Packages, false],
+  [/^\/admin\/security\/?$/, P.Security, false],
+  [/^\/admin\/content\/?$/, P.ContentAdmin, false],
+  [/^\/admin\/properties\/[^\/]+\/?$/, P.PropertyDetail, false],
+  [/^\/admin\/properties\/?$/, P.Properties, false],
   [/^\/admin\/settings\/?$/, P.Settings, true],
   [/^\/admin\/logs\/?$/, P.Logs, true],
   [/^\/admin\/newsletter\/?$/, P.Newsletter, false],
@@ -260,6 +272,10 @@ export default function AdminApp() {
           <Route path="service-requests/:id/print" element={s(<ServiceRequestPrint />)} />
           <Route path="site-services" element={s(<SiteServices />)} />
           <Route path="packages" element={s(<PackagesAdmin />)} />
+          <Route path="security" element={s(<SecurityPage />)} />
+          <Route path="content" element={s(<ContentAdminPage />)} />
+          <Route path="properties/:id" element={s(<PropertyDetailPage />)} />
+          <Route path="properties" element={s(<PropertiesPage />)} />
           <Route path="orders" element={s(<Orders />)} />
           <Route path="orders/:id" element={s(<OrderDetail />)} />
           <Route path="products" element={s(<Products />)} />

@@ -14,6 +14,8 @@ export default function Login() {
   const navigate = useNavigate();
   const next = safeNext(params.get('next'));
   const qs = params.get('next') ? `?next=${encodeURIComponent(next)}` : '';
+  const [needOtp, setNeedOtp] = useState(false);
+  const [otp, setOtp] = useState('');
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -36,11 +38,14 @@ export default function Login() {
     if (f.password) return;
     setBusy(true);
     try {
-      const me = await api.post<SessionUser>('/auth/login', { identifier: identifier.trim(), password });
+      const me = await api.post<SessionUser>('/auth/login', { identifier: identifier.trim(), password, ...(needOtp ? { otp: otp.trim() } : {}) });
       setUser(me);
       navigate(me.role === 'CUSTOMER' ? next : homeFor(me), { replace: true });
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.code === 'MFA_REQUIRED') {
+        setNeedOtp(true);
+        setError(null);
+      } else if (err instanceof ApiError) {
         if (err.code === 'NO_PASSWORD') setError({ message: err.message, noPassword: true });
         else if (err.field === 'identifier' || err.fields.identifier) setFields({ identifier: err.fields.identifier ?? err.message });
         else if (Object.keys(err.fields).length) setFields({ identifier: err.fields.identifier, password: err.fields.password });
@@ -105,6 +110,18 @@ export default function Login() {
           }}
           error={fields.password}
         />
+        {needOtp && (
+          <Input
+            label="رمز التحقق من تطبيق المصادقة"
+            dir="ltr"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            className="text-start tracking-widest"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value)}
+            autoFocus
+          />
+        )}
         <div className="-mt-1 text-end">
           <Link to="/forgot-password" className="text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
             نسيت كلمة المرور؟

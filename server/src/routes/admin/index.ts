@@ -20,6 +20,10 @@ import { usersRouter } from './users';
 import { marketAdminRouter } from './market';
 import { serviceRequestsAdminRouter } from './serviceRequests';
 import { siteServicesAdminRouter } from './siteServices';
+import { propertiesRouter } from './properties';
+import { searchRouter } from './search';
+import { contentRouter } from './content';
+import { systemRouter } from './system';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -50,3 +54,9 @@ adminRouter.use('/market', requireAccess('market.view', 'market.manage'), market
 adminRouter.use('/users', requirePermission('users.manage'), usersRouter);
 // إحصائيات المنصة والتميز والمكافآت والكوبونات: Super Admin فقط
 adminRouter.use('/insights', requirePermission('insights.view'), insightsRouter);
+
+// ───── FARJAR OS ─────
+adminRouter.use('/properties', requireAccess('properties.view', 'properties.manage'), propertiesRouter);
+adminRouter.use('/search', searchRouter);
+adminRouter.use('/content', requireAccess('cms.manage', 'cms.manage'), contentRouter);
+adminRouter.use('/system', systemRouter);

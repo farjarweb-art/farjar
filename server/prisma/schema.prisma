@@ -223,23 +223,30 @@ enum WhatsAppStatus {
 
 /// حسابات لوحة التحكم (الأدمن والموظفون)
 model User {
-  id           String    @id @default(cuid())
-  name         String
+  id             String    @id @default(cuid())
+  name           String
   /// اختياري لموظفي التوصيل (يدخلون باسم المستخدم)
-  email        String?   @unique
+  email          String?   @unique
   /// اسم المستخدم للدخول (أحرف إنجليزية صغيرة وأرقام) — يُخزَّن بأحرف صغيرة
-  username     String?   @unique
-  phone        String?
-  passwordHash String
-  role         UserRole  @default(ADMIN)
+  username       String?   @unique
+  phone          String?
+  passwordHash   String
+  role           UserRole  @default(ADMIN)
   /// الصلاحيات الفعلية للمستخدم (تبدأ من صلاحيات الدور ويعدّلها الـ Super Admin)
-  permissions  String[]  @default([])
-  active       Boolean   @default(true)
-  lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  permissions    String[]  @default([])
+  /// الدور الوظيفي في FARJAR OS (مالك، مشرف فني، فني، محاسب…) — يحدد الصلاحيات الافتراضية
+  jobRole        String?
+  /// المصادقة الثنائية (TOTP): السر مشفّر، وتُفعَّل بعد أول رمز صحيح
+  mfaSecret      String?
+  mfaEnabledAt   DateTime?
+  /// يُرفع عند التعطيل أو تغيير الصلاحيات لإبطال الجلسات القديمة
+  sessionVersion Int       @default(0)
+  active         Boolean   @default(true)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
   /// حذف ناعم: يبقى في السجلات ولا يدخل
-  deletedAt    DateTime?
+  deletedAt      DateTime?
 
   auditLogs   AuditLog[]
   campaigns   EmailCampaign[]
@@ -255,6 +262,7 @@ model User {
   proofs          DeliveryProof[]      @relation("ProofBy")
   collectedOrders Order[]              @relation("CollectedBy")
   notifications   Notification[]
+  technician      Technician?          @relation("TechnicianUser")
 
   @@index([role])
 }
@@ -303,6 +311,7 @@ model Customer {
   coupons           Coupon[]
   couponRedemptions CouponRedemption[]
   pointsLedger      LoyaltyPointsLedger[]
+  propertyLinks     PropertyContact[]
 
   @@index([name])
   @@index([deletedAt])
@@ -315,8 +324,11 @@ model Technician {
   phone           String
   specialty       String?
   active          Boolean          @default(true)
+  /// حساب الدخول المرتبط (الفني يفتح زياراته من التابلت)
+  userId          String?          @unique
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
+  user            User?            @relation("TechnicianUser", fields: [userId], references: [id])
   bookings        Booking[]
   serviceRequests ServiceRequest[]
   contracts       Contract[]
@@ -1152,6 +1164,11 @@ model AuditLog {
   entity    String
   entityId  String?
   meta      Json?
+  /// القيمة قبل التعديل وبعده، وسبب التعديل في العمليات الحساسة
+  before    Json?
+  after     Json?
+  reason    String?
+  ip        String?
   createdAt DateTime @default(now())
 
   actor User? @relation(fields: [actorId], references: [id])
@@ -2097,6 +2114,12 @@ enum ClientType {
 
 enum ServiceRequestStatus {
   NEW // طلب جديد
+  AWAITING_CONTACT // بانتظار التواصل
+  CONTACTED // تم التواصل
+  EN_ROUTE // الفريق في الطريق
+  REPORT_IN_REVIEW // التقرير قيد المراجعة
+  POSTPONED // مؤجل
+  VISIT_FAILED // لم يتمكن الفريق من تنفيذ الزيارة
   PENDING_CONFIRMATION // بانتظار تأكيد الحجز
   CONFIRMED // تم تأكيد الحجز
   TECH_ASSIGNED // تم تعيين الفني
@@ -2329,10 +2352,18 @@ model ServiceRequest {
   termsAcceptedAt DateTime
   technicianId    String?
   adminNotes      String?
+  /// ملف العقار المرتبط (FARJAR OS)
+  propertyId      String?
+  /// سبب الإلغاء أو التأجيل أو تعذّر التنفيذ (إلزامي لهذه الحالات)
+  statusReason    String?
+  /// مصدر وصول العميل (الموقع، انستغرام، إحالة…) ومعلمات UTM
+  source          String?
+  utm             Json?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
   deletedAt       DateTime?
 
+  property   Property?             @relation(fields: [propertyId], references: [id])
   customer   Customer              @relation(fields: [customerId], references: [id])
   technician Technician?           @relation(fields: [technicianId], references: [id])
   media      ServiceRequestMedia[]
@@ -2341,6 +2372,7 @@ model ServiceRequest {
   quotes     ServiceQuote[]
 
   @@index([customerId])
+  @@index([propertyId])
   @@index([status])
   @@index([scheduledAt])
   @@index([createdAt])
@@ -2421,4 +2453,140 @@ model ServiceQuote {
   request           ServiceRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
   @@unique([requestId, number])
+}
+
+// ═══════════════════════════ FARJAR OS — المرحلة الأولى ═══════════════════════════
+
+enum PropertyStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+/// صفة الشخص بالنسبة للعقار — لا نفترض أن من أضاف العقار هو مالكه
+enum ContactRelation {
+  OWNER // مالك
+  TENANT // مستأجر
+  REPRESENTATIVE // ممثل عن المالك
+  MANAGER // مدير عقار
+  BOOKING_ONLY // مفوض بالحجز فقط
+}
+
+/// ملف العقار: مستقل عن العميل، وله سجل تاريخي كامل
+model Property {
+  id              String         @id @default(cuid())
+  /// رقم العقار داخل النظام: FP-2026-00001
+  code            String         @unique
+  title           String
+  type            String
+  usage           String         @default("")
+  city            String         @default("")
+  area            String         @default("")
+  address         String         @default("")
+  lat             Float?
+  lng             Float?
+  /// موافقة العميل على حفظ الموقع الجغرافي
+  locationConsent Boolean        @default(false)
+  sizeSqm         Float?
+  floors          Int?
+  ageYears        Int?
+  ownerName       String         @default("")
+  notes           String         @default("")
+  /// [{ url, publicId }]
+  photos          Json           @default("[]")
+  status          PropertyStatus @default(ACTIVE)
+  /// رمز QR عشوائي غير قابل للتخمين — لا يحمل أي بيانات شخصية، ويمكن تجديده
+  qrToken         String         @unique
+  qrRotatedAt     DateTime?
+  lastVisitAt     DateTime?
+  createdById     String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  archivedAt      DateTime?
+
+  contacts        PropertyContact[]
+  serviceRequests ServiceRequest[]
+  accessLogs      PropertyAccessLog[]
+
+  @@index([status])
+  @@index([city, area])
+}
+
+model PropertyContact {
+  id               String          @id @default(cuid())
+  propertyId       String
+  customerId       String
+  relation         ContactRelation @default(OWNER)
+  isPrimary        Boolean         @default(false)
+  canBook          Boolean         @default(true)
+  canViewReports   Boolean         @default(true)
+  canApproveQuotes Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  revokedAt        DateTime?
+
+  property Property @relation(fields: [propertyId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@unique([propertyId, customerId])
+  @@index([customerId])
+}
+
+/// كل فتح لملف العقار عبر QR أو رابط تحقق
+model PropertyAccessLog {
+  id         String   @id @default(cuid())
+  propertyId String
+  via        String
+  actorType  String
+  actorId    String?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id])
+
+  @@index([propertyId, createdAt])
+}
+
+/// سجل دمج السجلات المكررة (عملاء أو عقارات) — يحفظ نسخة السجل المدموج
+model MergeLog {
+  id        String   @id @default(cuid())
+  entity    String
+  keptId    String
+  mergedId  String
+  snapshot  Json
+  reason    String
+  actorId   String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, keptId])
+}
+
+enum ContentKind {
+  FAQ
+  ARTICLE
+  PAGE
+  ANNOUNCEMENT
+  SERVICE_BLOCK
+  REPORT_SAMPLE
+}
+
+/// إدارة المحتوى: الأسئلة الشائعة، المقالات، الصفحات، الإعلانات، أقسام الخدمات، نماذج التقارير
+model ContentItem {
+  id        String      @id @default(cuid())
+  kind      ContentKind
+  slug      String      @unique
+  title     String
+  titleEn   String      @default("")
+  summary   String      @default("")
+  summaryEn String      @default("")
+  body      String      @default("")
+  bodyEn    String      @default("")
+  imageUrl  String?
+  link      String?
+  active    Boolean     @default(true)
+  sortOrder Int         @default(0)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([kind, active, sortOrder])
 }

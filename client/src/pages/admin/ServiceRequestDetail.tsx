@@ -6,7 +6,7 @@ import { PriceSummary } from '../../components/services/PriceSummary';
 import { Button, ButtonLink, Checkbox, ErrorState, Icon, Input, Select, Tag, Textarea } from '../../components/ui';
 import { api, fileHref } from '../../lib/api';
 import { cx, displayPhone, formatDate, formatDateShort, formatJOD } from '../../lib/format';
-import { POLICY_TEXT, QUOTE_STATUS_LABEL, finalPricing, cleanDeviceName, QUOTE_TITLES, URGENCY_LABEL, isDocumentMedia, mapsLink, TIER_LABEL, statusTone, type QuoteItem, type RequestCore, type RequestMedia, type ServiceQuote, type SrStatus } from '../../lib/siteServices';
+import { SIDE_STATUSES, POLICY_TEXT, QUOTE_STATUS_LABEL, finalPricing, cleanDeviceName, QUOTE_TITLES, URGENCY_LABEL, isDocumentMedia, mapsLink, TIER_LABEL, statusTone, type QuoteItem, type RequestCore, type RequestMedia, type ServiceQuote, type SrStatus } from '../../lib/siteServices';
 import { useDocumentTitle } from '../../lib/useAsync';
 
 type Detail = RequestCore & {
@@ -48,6 +48,7 @@ export default function ServiceRequestDetail() {
 
   const [status, setStatus] = useState<SrStatus | ''>('');
   const [note, setNote] = useState('');
+  const [clash, setClash] = useState<string | null>(null);
   const [tech, setTech] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
@@ -78,8 +79,11 @@ export default function ServiceRequestDetail() {
     if (date !== orig.date || time !== orig.time) Object.assign(body, { date, time });
     if (adminNotes !== (r.adminNotes ?? '')) body.adminNotes = adminNotes;
     if (!Object.keys(body).length) return;
-    if (await m.run('save', () => api.patch(`/admin/service-requests/${r.id}`, body), 'تم حفظ التغييرات')) {
+    if (clash) body.allowConflict = true;
+    const done = await m.run('save', () => api.patch(`/admin/service-requests/${r.id}`, body), 'تم حفظ التغييرات');
+    if (done) {
       setNote('');
+      setClash(null);
       q.reload();
     }
   }
@@ -178,7 +182,24 @@ export default function ServiceRequestDetail() {
                   </option>
                 ))}
               </Select>
-              <Input label="ملاحظة مع التغيير (اختياري)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
+              <Input
+                label={SIDE_STATUSES.includes(status as SrStatus) && status !== r.status ? 'السبب (إلزامي)' : 'ملاحظة مع التغيير (اختياري)'}
+                value={note}
+                maxLength={1000}
+                onChange={(e) => setNote(e.target.value)}
+                error={m.fieldErrors.note}
+              />
+              {(clash || (m.error && m.error.includes('زيارة أخرى قريبة'))) && (
+                <div className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm">
+                  <p>{clash ?? m.error}</p>
+                  {!clash && (
+                    <button type="button" className="mt-1 font-semibold underline" onClick={() => setClash(m.error)}>
+                      أفهم التعارض — احفظ على أي حال
+                    </button>
+                  )}
+                  {clash && <p className="mt-1 text-xs text-muted">اضغط «حفظ» لتأكيد الحفظ رغم التعارض.</p>}
+                </div>
+              )}
               <Select label="الفني المسؤول" value={tech} onChange={(e) => setTech(e.target.value)}>
                 <option value="">— بدون —</option>
                 {r.technicians.map((t) => (

@@ -40,3 +40,23 @@ siteRouter.post(
     ok(res, { count: c.value });
   }),
 );
+
+/** المحتوى المنشور: الأسئلة الشائعة، المقالات، الإعلانات، أقسام الخدمات، نماذج التقارير */
+siteRouter.get(
+  '/content',
+  asyncHandler(async (req, res) => {
+    const kinds = ['FAQ', 'ARTICLE', 'PAGE', 'ANNOUNCEMENT', 'SERVICE_BLOCK', 'REPORT_SAMPLE'] as const;
+    const kind = kinds.find((k) => k === req.query.kind);
+    const now = new Date();
+    const items = await prisma.contentItem.findMany({
+      where: {
+        active: true,
+        ...(kind ? { kind } : {}),
+        AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }],
+      },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, kind: true, slug: true, title: true, titleEn: true, summary: true, summaryEn: true, body: true, bodyEn: true, imageUrl: true, link: true },
+    });
+    ok(res, items);
+  }),
+);

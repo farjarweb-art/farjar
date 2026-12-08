@@ -4,7 +4,7 @@ import { AdminPage, FilterBar, FilterInput, FilterSelect, Panel, SearchInput, St
 import { ButtonLink, Icon, Tag } from '../../components/ui';
 import { api } from '../../lib/api';
 import { displayPhone, formatDate, formatJOD } from '../../lib/format';
-import { CLIENT_TYPE_LABEL, STATUS_FLOW, TIER_LABEL, statusTone, type ClientType, type PriceTier, type SrStatus } from '../../lib/siteServices';
+import { CLIENT_TYPE_LABEL, SIDE_STATUSES, STATUS_FLOW, STATUS_LABEL, TIER_LABEL, statusTone, type ClientType, type PriceTier, type SrStatus } from '../../lib/siteServices';
 import { useDocumentTitle } from '../../lib/useAsync';
 
 type Row = {
@@ -38,22 +38,7 @@ type Stats = {
   byService: { name: string; count: number; total: number }[];
 };
 
-const ADMIN_STATUS: Record<SrStatus, string> = {
-  NEW: 'طلب جديد',
-  PENDING_CONFIRMATION: 'بانتظار تأكيد الحجز',
-  CONFIRMED: 'تم تأكيد الحجز',
-  TECH_ASSIGNED: 'تم تعيين الفني',
-  VISIT_IN_PROGRESS: 'الزيارة قيد التنفيذ',
-  INSPECTED: 'تمت المعاينة',
-  REPORT_IN_PROGRESS: 'التقرير قيد الإعداد',
-  REPORT_SENT: 'تم إرسال التقرير/العرض',
-  AWAITING_APPROVAL: 'بانتظار موافقة العميل',
-  REPAIR_APPROVED: 'تم اعتماد الإصلاح',
-  REPAIR_IN_PROGRESS: 'الإصلاح قيد التنفيذ',
-  WORK_DONE: 'تم إنجاز العمل',
-  CLOSED: 'مغلق',
-  CANCELLED: 'ملغي',
-};
+const ADMIN_STATUS: Record<SrStatus, string> = { ...STATUS_LABEL, AWAITING_APPROVAL: 'بانتظار موافقة العميل', CLOSED: 'مغلق' };
 
 /** طلبات المعاينات والفحوصات والصيانة */
 export default function ServiceRequests() {
@@ -132,7 +117,7 @@ export default function ServiceRequests() {
           <SearchInput value={v.q} onChange={(x) => f.set({ q: x })} placeholder="اسم، هاتف، رقم الطلب…" />
           <FilterSelect label="الحالة" value={v.status} onChange={(e) => f.set({ status: e.target.value })}>
             <option value="">كل الحالات</option>
-            {[...STATUS_FLOW, 'CANCELLED' as const].map((s) => (
+            {[...STATUS_FLOW, ...SIDE_STATUSES].map((s) => (
               <option key={s} value={s}>
                 {ADMIN_STATUS[s]}
                 {counts[s] ? ` (${counts[s]})` : ''}

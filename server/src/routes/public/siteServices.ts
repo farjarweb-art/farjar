@@ -6,6 +6,7 @@ import { emitAdmin } from '../../lib/events';
 import { HttpError, asyncHandler, badRequest, notFound, ok } from '../../lib/http';
 import { makeRef } from '../../lib/ids';
 import { prisma } from '../../lib/prisma';
+import { propertyForBooking } from '../../services/properties.service';
 import { ammanToUtc } from '../../lib/time';
 import { requireCustomer } from '../../middleware/auth';
 import { formLimiter } from '../../middleware/rateLimit';
@@ -201,6 +202,11 @@ const createInput = quoteInput.extend({
   clientType: z.enum(['INDIVIDUAL', 'COMPANY', 'FACTORY', 'WAREHOUSE', 'WORKSHOP'], { errorMap: () => ({ message: 'اختر نوع العميل' }) }),
   propertyType: requiredText('نوع العقار أو المنشأة', 80),
   ownership: optionalText(80),
+  /** عقار مسجّل مسبقًا في حساب العميل (اختياري) — وإلا يُنشأ ملف عقار أو يُطابق تلقائيًا */
+  propertyId: z.string().max(40).optional(),
+  /** مصدر وصول العميل ومعلمات الحملة */
+  source: optionalText(60),
+  utm: z.record(z.string().max(40), z.string().max(200)).optional(),
   area: requiredText('المنطقة', 120),
   address: requiredText('العنوان بالتفصيل', 400),
   /** موقع العقار إجباري: GPS، رابط خريطة، أو تحديد يدوي على الخريطة */
@@ -282,9 +288,21 @@ siteServicesRouter.post(
 
     const created = await prisma.$transaction(async (tx) => {
       const customer = await accountCustomer(tx, req.auth!.sub);
+      // ملف العقار: المختار من حساب العميل (بصلاحية الحجز) أو المطابق، أو ملف جديد
+      let property;
+      if (input.propertyId) {
+        const link = await tx.propertyContact.findUnique({ where: { propertyId_customerId: { propertyId: input.propertyId, customerId: customer.id } }, include: { property: true } });
+        if (!link || link.revokedAt || !link.canBook || link.property.status !== 'ACTIVE') throw badRequest('العقار غير متاح للحجز من حسابك', { field: 'propertyId' });
+        property = link.property;
+      } else {
+        property = await propertyForBooking(tx, customer.id, { type: input.propertyType, area: input.area, address: input.address, lat: input.lat, lng: input.lng, locationConsent: true }, input.ownership);
+      }
       const r = await tx.serviceRequest.create({
         data: {
           ref: makeRef('S'),
+          propertyId: property.id,
+          source: input.source ?? 'website',
+          utm: input.utm ?? undefined,
           customerId: customer.id,
           requestType: input.requestType,
           name: input.name,
@@ -325,6 +343,7 @@ siteServicesRouter.post(
         },
       });
       await logEvent(tx, r.id, { kind: 'created', to: 'NEW', actorName: input.name, note: `حُجز بسعر ${price.total} د.أ` });
+      await tx.property.update({ where: { id: property.id }, data: { lastVisitAt: scheduledAt } });
       return r;
     });
 

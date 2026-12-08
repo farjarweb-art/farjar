@@ -10,6 +10,7 @@ import { prisma } from '../lib/prisma';
 import type { Request, Response } from 'express';
 import { clearAuthCookie, passwordFingerprint, principalOf, requireAdmin, requireAuth, requireCustomer, sessionToken, setAuthCookie, type Principal } from '../middleware/auth';
 import { effectivePermissions } from '../lib/permissions';
+import { newTotpSecret, openSecret, otpauthUrl, sealSecret, verifyTotp } from '../lib/totp';
 import { accountLimiter, authLimiter } from '../middleware/rateLimit';
 import { emailReady, sendPasswordReset } from '../services/email.service';
 import { beginLoginAttempt, invalidCredentials, lockKey, loginFailed, loginSucceeded } from '../services/loginLock.service';
@@ -255,6 +256,9 @@ authRouter.post(
       const user = await findStaff(lower);
       if (user) {
         if (!user.active || !(await bcrypt.compare(password, user.passwordHash))) return invalid();
+        await checkMfa(user, (req.body as { otp?: string }).otp, async () => {
+          throw invalidCredentials('رمز التحقق غير صحيح', await loginFailed(key, attempt));
+        });
         await loginSucceeded(key);
         const updatedUser = await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
         const extra = startSession(req, res, principalOf(updatedUser));
@@ -375,6 +379,13 @@ authRouter.patch(
 
 // ───────────── الأدمن ─────────────
 
+/** المصادقة الثنائية عند الدخول: الحساب المفعّل لها يحتاج رمز التطبيق (otp) */
+async function checkMfa(user: { mfaSecret: string | null; mfaEnabledAt: Date | null }, otp: string | undefined, onFail: () => Promise<never>) {
+  if (!user.mfaEnabledAt || !user.mfaSecret) return;
+  if (!otp) throw new HttpError(401, 'أدخل رمز التحقق من تطبيق المصادقة', 'MFA_REQUIRED', { field: 'otp' });
+  if (!verifyTotp(openSecret(user.mfaSecret), otp)) await onFail();
+}
+
 authRouter.post(
   '/admin/login',
   authLimiter,
@@ -387,8 +398,10 @@ authRouter.post(
           .toLowerCase()
           .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) || USERNAME_RE.test(v), 'أدخل البريد أو اسم المستخدم'),
         password: z.string().min(1, 'كلمة المرور مطلوبة').max(100),
+        otp: z.string().trim().max(10).optional(),
       })
       .parse(req.body);
+    const otp = (req.body as { otp?: string }).otp;
     const key = lockKey(email);
     const attempt = await beginLoginAttempt(key);
     const user = await findStaff(email);
@@ -396,11 +409,67 @@ authRouter.post(
     if (!user || !user.active || !valid) {
       throw invalidCredentials('البريد أو كلمة المرور غير صحيحة', await loginFailed(key, attempt));
     }
+    await checkMfa(user, otp, async () => {
+      throw invalidCredentials('رمز التحقق غير صحيح', await loginFailed(key, attempt));
+    });
     await loginSucceeded(key);
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     const extra = startSession(req, res, principalOf(user));
     await audit({ actorId: user.id, actorType: 'admin', action: 'login', entity: 'user', entityId: user.id });
     ok(res, { ...adminPublic(user), ...extra });
+  }),
+);
+
+/** حالة المصادقة الثنائية لحساب الإدارة الحالي */
+authRouter.get(
+  '/admin/mfa',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.sub }, select: { mfaEnabledAt: true } });
+    ok(res, { enabled: Boolean(u.mfaEnabledAt), enabledAt: u.mfaEnabledAt });
+  }),
+);
+
+/** بدء تفعيل المصادقة الثنائية: سر جديد يُمسح بتطبيق المصادقة (لا يُفعَّل قبل أول رمز صحيح) */
+authRouter.post(
+  '/admin/mfa/setup',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.sub } });
+    if (u.mfaEnabledAt) throw conflict('المصادقة الثنائية مفعّلة مسبقًا');
+    const secret = newTotpSecret();
+    await prisma.user.update({ where: { id: u.id }, data: { mfaSecret: sealSecret(secret) } });
+    ok(res, { secret, otpauth: otpauthUrl(secret, u.email ?? u.username ?? u.name) });
+  }),
+);
+
+authRouter.post(
+  '/admin/mfa/enable',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { code } = z.object({ code: z.string().trim().min(6).max(10) }).parse(req.body);
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.sub } });
+    if (!u.mfaSecret) throw badRequest('ابدأ الإعداد أولًا');
+    if (!verifyTotp(openSecret(u.mfaSecret), code)) throw badRequest('الرمز غير صحيح — تأكد من وقت الهاتف', { field: 'code' });
+    await prisma.user.update({ where: { id: u.id }, data: { mfaEnabledAt: new Date() } });
+    await audit({ actorId: u.id, actorType: 'admin', action: 'mfa_enable', entity: 'user', entityId: u.id });
+    ok(res, { enabled: true });
+  }),
+);
+
+/** إيقاف المصادقة الثنائية: يتطلب كلمة المرور ورمزًا صحيحًا */
+authRouter.post(
+  '/admin/mfa/disable',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { code, password } = z.object({ code: z.string().trim().min(6).max(10), password: z.string().min(1).max(100) }).parse(req.body);
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: req.auth!.sub } });
+    if (!u.mfaSecret || !u.mfaEnabledAt) throw badRequest('المصادقة الثنائية غير مفعّلة');
+    if (!(await bcrypt.compare(password, u.passwordHash))) throw badRequest('كلمة المرور غير صحيحة', { field: 'password' });
+    if (!verifyTotp(openSecret(u.mfaSecret), code)) throw badRequest('الرمز غير صحيح', { field: 'code' });
+    await prisma.user.update({ where: { id: u.id }, data: { mfaEnabledAt: null, mfaSecret: null } });
+    await audit({ actorId: u.id, actorType: 'admin', action: 'mfa_disable', entity: 'user', entityId: u.id });
+    ok(res, { enabled: false });
   }),
 );
 

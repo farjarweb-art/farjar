@@ -39,7 +39,7 @@ export const MESSAGES = {
   'footer.ctaTitle': ['ابدأ بكشف على موقعك', 'Start with an on-site inspection'],
   'footer.ctaText': ['نزورك في الموعد الذي تختاره، ونعطيك سعرًا مكتوبًا قبل أي التزام.', 'We visit at the time you choose and give you a written price before any commitment.'],
   'footer.ctaButton': ['احجز كشفًا', 'Book an inspection'],
-  'footer.about': ['منتجات وتجهيزات صناعية، صيانة الماكينات وعقود صيانة المصانع، إلى جانب البناء والدهان والديكور والأعمال المعدنية في عمّان وكل المحافظات.', 'Industrial products and equipment, machine maintenance and factory maintenance contracts, plus construction, painting, decor and metalwork across Jordan.'],
+  'footer.about': ['فحص العقارات بتقارير فنية وتقييم رقمي، الصيانة والإصلاحات، التنفيذ والتطوير، ومتابعة العقارات باشتراكات FARJAR CARE في عمّان وكل المحافظات.', 'Property inspections with technical reports and scoring, maintenance and repairs, execution and upgrades, and ongoing property care with FARJAR CARE subscriptions across Jordan.'],
   'footer.services': ['الخدمات', 'Services'],
   'footer.company': ['الشركة', 'Company'],
   'footer.contact': ['تواصل معنا', 'Contact us'],

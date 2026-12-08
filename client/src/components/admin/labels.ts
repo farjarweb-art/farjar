@@ -30,6 +30,15 @@ export const WA_STATUS_LABEL = { PREPARED: 'رابط جاهز', SENT: 'أُرس�
 export const WA_CHANNEL_LABEL = { LINK: 'رابط wa.me', CLOUD_API: 'Cloud API' } as const;
 
 export const AUDIT_ACTION_LABEL: Record<string, string> = {
+  archive: 'أرشفة',
+  restore: 'إعادة تفعيل',
+  merge: 'دمج سجلات',
+  contact_set: 'جهة اتصال',
+  contact_revoke: 'سحب صلاحية',
+  qr_rotate: 'تجديد QR',
+  export_all: 'تصدير كل البيانات',
+  mfa_enable: 'تفعيل المصادقة الثنائية',
+  mfa_disable: 'إيقاف المصادقة الثنائية',
   login: 'تسجيل دخول',
   create: 'إنشاء',
   update: 'تعديل',
@@ -38,6 +47,9 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
 };
 
 export const AUDIT_ENTITY_LABEL: Record<string, string> = {
+  property: 'عقار',
+  content: 'محتوى',
+  system: 'النظام',
   user: 'مستخدم',
   booking: 'حجز',
   order: 'طلب متجر',

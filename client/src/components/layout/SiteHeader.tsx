@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { homeFor, useAuth } from '../../context/Auth';
-import { useCart } from '../../context/CartContext';
 import { useSite } from '../../context/SiteContext';
 import { useTheme } from '../../context/ThemeContext';
 import { cx, displayPhone } from '../../lib/format';
@@ -13,28 +12,12 @@ export const NAV: { to: string; key: MessageKey; end?: boolean }[] = [
   { to: '/', key: 'nav.home', end: true },
   { to: '/services', key: 'nav.services' },
   { to: '/bookings', key: 'nav.bookings' },
-  { to: '/store', key: 'nav.store' },
   { to: '/work', key: 'nav.work' },
   { to: '/corporate', key: 'nav.corporate' },
   { to: '/about', key: 'nav.about' },
   { to: '/contact', key: 'nav.contact' },
 ];
 
-/** عدّاد السلة — يقفز قليلًا عند كل إضافة */
-function CartCount({ count, className }: { count: number; className?: string }) {
-  if (count <= 0) return null;
-  return (
-    <span
-      key={count}
-      className={cx(
-        'anim-bump absolute grid h-[18px] min-w-[18px] place-items-center rounded-full bg-primary px-1 text-[11px] font-bold leading-none text-primary-fg ring-2 ring-bg',
-        className,
-      )}
-    >
-      <span className="num">{count > 99 ? '99+' : count}</span>
-    </span>
-  );
-}
 
 /**
  * الهيدر:
@@ -43,7 +26,6 @@ function CartCount({ count, className }: { count: number; className?: string }) 
  */
 export function SiteHeader() {
   const { settings } = useSite();
-  const { count } = useCart();
   const { theme, toggle } = useTheme();
   const { user, loading: authLoading, logout } = useAuth();
   const { t } = useI18n();
@@ -172,14 +154,7 @@ export function SiteHeader() {
                   <Icon name="user" className="h-[18px] w-[18px] text-muted" /> {t('nav.login')}
                 </Link>
               )}
-              <Link
-                to="/cart"
-                className="relative grid h-10 w-10 place-items-center rounded-lg text-ink transition-colors hover:bg-subtle"
-                aria-label={`${t('nav.cart')} (${count})`}
-              >
-                <Icon name="bag" />
-                <CartCount count={count} className="-top-0.5 end-0" />
-              </Link>
+
             </div>
 
             <Link
@@ -214,8 +189,8 @@ type TabItem = { to: string; key: MessageKey; icon: IconName; end?: boolean; mat
 const TABS: TabItem[] = [
   { to: '/', key: 'nav.home', icon: 'home', end: true },
   { to: '/book', key: 'nav.bookShort', icon: 'calendar', match: (p) => p.startsWith('/book') || /^\/services\/[^/]+\/book/.test(p) },
-  { to: '/store', key: 'nav.store', icon: 'store', match: (p) => p.startsWith('/store') },
-  { to: '/cart', key: 'nav.cart', icon: 'bag', match: (p) => p.startsWith('/cart') || p.startsWith('/checkout') },
+  { to: '/services', key: 'nav.services', icon: 'gear', match: (p) => p.startsWith('/services') && !/\/book/.test(p) },
+  { to: '/account', key: 'nav.account', icon: 'user', match: (p) => p.startsWith('/account') || p.startsWith('/login') },
 ];
 
 /**
@@ -223,12 +198,11 @@ const TABS: TabItem[] = [
  * و"المزيد" يفتح بقية الصفحات والحساب.
  */
 export function MobileTabBar() {
-  const { count } = useCart();
   const { t } = useI18n();
   const { pathname } = useLocation();
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [pathname]);
-  const inMore = ['/work', '/corporate', '/about', '/contact', '/account', '/login', '/register', '/vendor'].some((p) => pathname.startsWith(p));
+  const inMore = ['/work', '/corporate', '/about', '/contact', '/register'].some((p) => pathname.startsWith(p));
 
   const item = 'relative flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors';
   return (
@@ -246,7 +220,7 @@ export function MobileTabBar() {
                   <span className={cx('absolute top-0 h-[3px] w-8 rounded-b-full bg-primary transition-transform duration-300 ease-out', active ? 'scale-x-100' : 'scale-x-0')} aria-hidden />
                   <span className="relative">
                     <Icon name={tab.icon} className="h-[22px] w-[22px]" />
-                    {tab.to === '/cart' && <CartCount count={count} className="-end-2.5 -top-1.5" />}
+                    
                   </span>
                   {t(tab.key)}
                 </Link>

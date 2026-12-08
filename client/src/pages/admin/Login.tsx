@@ -24,6 +24,8 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
+  const [needOtp, setNeedOtp] = useState(false);
+  const [otp, setOtp] = useState('');
 
   if (admin) return <Navigate to={from.startsWith('/admin/login') ? '/admin' : from} replace />;
 
@@ -37,11 +39,15 @@ export default function Login() {
     if (Object.keys(f).length) return;
     setLoading(true);
     try {
-      const me = await api.post<AdminMe>('/auth/admin/login', { email: email.trim(), password });
+      const me = await api.post<AdminMe>('/auth/admin/login', { email: email.trim(), password, ...(needOtp ? { otp: otp.trim() } : {}) });
       setAdmin(me);
       navigate(from.startsWith('/admin/login') ? '/admin' : from, { replace: true });
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.code === 'MFA_REQUIRED') {
+        setNeedOtp(true);
+        setError(null);
+        setFields({});
+      } else if (err instanceof ApiError) {
         setFields(err.fields);
         setError(Object.keys(err.fields).length ? null : err.message);
       } else setError('تعذر تسجيل الدخول');
@@ -95,6 +101,19 @@ export default function Login() {
                 onChange={(e) => setPassword(e.target.value)}
                 error={fields.password}
               />
+              {needOtp && (
+                <Input
+                  label="رمز التحقق من تطبيق المصادقة"
+                  dir="ltr"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  className="text-start tracking-widest"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  hint="6 أرقام من Google أو Microsoft Authenticator"
+                  autoFocus
+                />
+              )}
               <Button type="submit" block loading={loading}>
                 دخول
               </Button>

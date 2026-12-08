@@ -95,3 +95,11 @@ fieldRouter.post(
     ok(res, { status });
   }),
 );
+
+/** أجهزة الشركة المتاحة للاختيار في التقرير (الجهاز المستخدم فعليًا) */
+fieldRouter.get(
+  '/equipment',
+  asyncHandler(async (_req, res) => {
+    ok(res, await prisma.equipment.findMany({ where: { status: { in: ['AVAILABLE', 'IN_USE'] } }, select: { id: true, code: true, name: true, type: true }, orderBy: { name: 'asc' } }));
+  }),
+);

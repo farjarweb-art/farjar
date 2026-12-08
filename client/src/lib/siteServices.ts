@@ -268,6 +268,7 @@ export type QuoteItem = { description: string; qty: number; unitPrice: number };
 export type ServiceQuote = {
   id: string;
   number: number;
+  project?: { id: string; code: string } | null;
   title: string;
   items: QuoteItem[];
   subtotal: number;

@@ -36,6 +36,12 @@ const P = {
   FieldVisit: () => import('./Field').then((m) => ({ default: m.FieldVisit })),
   InspectionQueue: () => import('./Field').then((m) => ({ default: m.InspectionQueue })),
   Security: () => import('./Security'),
+  Projects: () => import('./Projects'),
+  ProjectDetail: () => import('./Projects').then((m) => ({ default: m.ProjectDetail })),
+  Equipment: () => import('./Assets'),
+  EquipmentDetail: () => import('./Assets').then((m) => ({ default: m.EquipmentDetail })),
+  Inventory: () => import('./Assets').then((m) => ({ default: m.Inventory })),
+  MyCustody: () => import('./Assets').then((m) => ({ default: m.MyCustody })),
   ContentAdmin: () => import('./Content'),
   PropertyDetail: () => import('./PropertyDetail'),
   Properties: () => import('./Properties'),
@@ -102,6 +108,12 @@ const FieldListPage = lazy(P.FieldList);
 const FieldVisitPage = lazy(P.FieldVisit);
 const InspectionQueuePage = lazy(P.InspectionQueue);
 const SecurityPage = lazy(P.Security);
+const ProjectsPage = lazy(P.Projects);
+const ProjectDetailPage = lazy(P.ProjectDetail);
+const EquipmentPage = lazy(P.Equipment);
+const EquipmentDetailPage = lazy(P.EquipmentDetail);
+const InventoryPage = lazy(P.Inventory);
+const MyCustodyPage = lazy(P.MyCustody);
 const ContentAdminPage = lazy(P.ContentAdmin);
 const PropertyDetailPage = lazy(P.PropertyDetail);
 const PropertiesPage = lazy(P.Properties);
@@ -246,6 +258,12 @@ const ADMIN_PREFETCH: [RegExp, () => Promise<unknown>, boolean][] = [
   [/^\/admin\/inspection\/[^\/]+\/print\/?$/, P.InspectionPrint, false],
   [/^\/admin\/inspection\/[^\/]+\/?$/, P.InspectionReport, false],
   [/^\/admin\/security\/?$/, P.Security, false],
+  [/^\/admin\/projects\/?$/, P.Projects, false],
+  [/^\/admin\/projects\/[^\/]+\/?$/, P.ProjectDetail, false],
+  [/^\/admin\/equipment\/?$/, P.Equipment, false],
+  [/^\/admin\/equipment\/[^\/]+\/?$/, P.EquipmentDetail, false],
+  [/^\/admin\/inventory\/?$/, P.Inventory, false],
+  [/^\/admin\/my-custody\/?$/, P.MyCustody, false],
   [/^\/admin\/content\/?$/, P.ContentAdmin, false],
   [/^\/admin\/properties\/[^\/]+\/?$/, P.PropertyDetail, false],
   [/^\/admin\/properties\/?$/, P.Properties, false],
@@ -298,6 +316,12 @@ export default function AdminApp() {
           <Route path="field/:id" element={s(<FieldVisitPage />)} />
           <Route path="inspection" element={s(<InspectionQueuePage />)} />
           <Route path="security" element={s(<SecurityPage />)} />
+          <Route path="projects" element={s(<ProjectsPage />)} />
+          <Route path="projects/:id" element={s(<ProjectDetailPage />)} />
+          <Route path="equipment" element={s(<EquipmentPage />)} />
+          <Route path="equipment/:id" element={s(<EquipmentDetailPage />)} />
+          <Route path="inventory" element={s(<InventoryPage />)} />
+          <Route path="my-custody" element={s(<MyCustodyPage />)} />
           <Route path="content" element={s(<ContentAdminPage />)} />
           <Route path="properties/:id" element={s(<PropertyDetailPage />)} />
           <Route path="properties" element={s(<PropertiesPage />)} />

@@ -11,6 +11,7 @@ import { api, fileHref } from '../../lib/api';
 import { cx, displayPhone, formatDate, formatDateShort, formatJOD } from '../../lib/format';
 import { SIDE_STATUSES, POLICY_TEXT, QUOTE_STATUS_LABEL, quoteTone, finalPricing, cleanDeviceName, QUOTE_TITLES, URGENCY_LABEL, isDocumentMedia, mapsLink, TIER_LABEL, statusTone, type QuoteItem, type RequestCore, type RequestMedia, type ServiceQuote, type SrStatus } from '../../lib/siteServices';
 import { useDocumentTitle } from '../../lib/useAsync';
+import { CreateProjectButton } from './Projects';
 
 type Detail = RequestCore & {
   inspectionReports?: { id: string; number: string; version: number; status: ReportStatus; score: number | null; grade: string | null; hasCritical: boolean; completion: number | null; approvedAt: string | null }[];
@@ -442,6 +443,7 @@ function QuotesPanel({ request: r, onChanged }: { request: Detail; onChanged: ()
   const [terms, setTerms] = useState({ paymentTerms: '', warranty: '', exclusions: '', durationDays: '', discount: '0', taxPercent: '0' });
   const { admin } = useAdmin();
   const canApproveQ = hasPerm(admin, 'quotes.approve');
+  const canProjects = hasPerm(admin, 'projects.manage');
 
   function open(qt: ServiceQuote | 'new') {
     setTerms(
@@ -532,6 +534,11 @@ function QuotesPanel({ request: r, onChanged }: { request: Detail; onChanged: ()
                     حذف
                   </Button>
                 </>
+              )}
+              {qt.project ? (
+                <ButtonLink size="sm" variant="ghost" to={`/admin/projects/${qt.project.id}`}><span className="ltr">{qt.project.code}</span></ButtonLink>
+              ) : (
+                canProjects && ['ACCEPTED', 'SENT', 'VIEWED', 'APPROVED_TO_SEND'].includes(qt.status) && <CreateProjectButton quoteId={qt.id} accepted={qt.status === 'ACCEPTED'} />
               )}
               <ButtonLink size="sm" variant="ghost" to={`/admin/service-requests/${r.id}/print?doc=quote&q=${qt.id}`}>
                 <Icon name="printer" className="h-4 w-4" /> PDF

@@ -127,9 +127,19 @@ propertiesRouter.get(
       ...(r.report?.publishedAt ? [{ at: r.report.publishedAt, kind: 'report', title: `تقرير فني للزيارة #${r.number}`, ref: r.id }] : []),
       ...r.quotes.filter((q) => q.sentAt).map((q) => ({ at: q.sentAt!, kind: 'quote', title: `عرض سعر #${q.number} ${q.title}`, ref: r.id })),
     ]);
+    // المشاريع والضمانات المرتبطة بالعقار
+    const projects = await prisma.project.findMany({
+      where: { propertyId: p.id },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, code: true, title: true, status: true, createdAt: true, closedAt: true, warranties: { select: { id: true, workType: true, endDate: true, status: true } } },
+    });
+    for (const pr of projects) {
+      timeline.push({ at: pr.createdAt, kind: 'project', title: `مشروع ${pr.code} — ${pr.title}`, ref: pr.id });
+      if (pr.closedAt) timeline.push({ at: pr.closedAt, kind: 'project', title: `تسليم وإغلاق ${pr.code}`, ref: pr.id });
+    }
     timeline.sort((a, b) => +new Date(b.at) - +new Date(a.at));
     await prisma.propertyAccessLog.create({ data: { propertyId: p.id, via: 'admin', actorType: 'admin', actorId: req.auth!.sub, ip: clientIp(req) } });
-    ok(res, { ...p, contacts: p.contacts.map((c) => ({ ...c, relationLabel: RELATION_AR[c.relation] })), timeline, statusLabels: SR_STATUS_AR });
+    ok(res, { ...p, contacts: p.contacts.map((c) => ({ ...c, relationLabel: RELATION_AR[c.relation] })), timeline, projects, statusLabels: SR_STATUS_AR });
   }),
 );
 

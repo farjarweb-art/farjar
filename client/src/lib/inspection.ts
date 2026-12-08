@@ -57,6 +57,7 @@ export type InspectionReport = {
   finishedAt: string | null;
   team: string[];
   devicesUsed: string[];
+  equipmentIds?: string[];
   summary: string;
   recommendations: string;
   limitations: string;

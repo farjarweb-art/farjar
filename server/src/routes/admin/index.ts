@@ -26,6 +26,8 @@ import { contentRouter } from './content';
 import { systemRouter } from './system';
 import { inspectionRouter } from './inspection';
 import { fieldRouter } from './field';
+import { projectsRouter } from './projects';
+import { equipmentRouter, inventoryRouter, myCustodyRouter } from './assets';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -64,3 +66,7 @@ adminRouter.use('/content', requireAccess('cms.manage', 'cms.manage'), contentRo
 adminRouter.use('/system', systemRouter);
 adminRouter.use('/inspection', requirePermission('reports.fill', 'reports.review', 'reports.approve', 'visits.all', 'services.requests'), inspectionRouter);
 adminRouter.use('/field', requirePermission('reports.fill', 'visits.all', 'services.requests'), fieldRouter);
+adminRouter.use('/projects', requirePermission('projects.view', 'projects.manage', 'finance.view'), projectsRouter);
+adminRouter.use('/equipment', requireAccess('equipment.manage', 'equipment.manage'), equipmentRouter);
+adminRouter.use('/inventory', requireAccess('inventory.manage', 'inventory.manage'), inventoryRouter);
+adminRouter.use('/my-custody', myCustodyRouter);

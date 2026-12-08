@@ -58,6 +58,7 @@ type Detail = {
   createdAt: string;
   contacts: Contact[];
   serviceRequests: Visit[];
+  projects?: { id: string; code: string; title: string; status: string; createdAt: string; closedAt: string | null; warranties: { id: string; workType: string; endDate: string; status: string }[] }[];
   timeline: { at: string; kind: string; title: string; ref: string }[];
   statusLabels: Record<string, string>;
 };
@@ -153,6 +154,22 @@ export default function PropertyDetail() {
               </ul>
             )}
           </Panel>
+
+          {!!p.projects?.length && (
+            <Panel title={`المشاريع والضمانات (${p.projects.length})`} bodyClassName="p-0">
+              <ul className="divide-y divide-line text-sm">
+                {p.projects.map((pr) => (
+                  <li key={pr.id} className="px-4 py-3">
+                    <Link to={`/admin/projects/${pr.id}`} className="font-semibold hover:underline"><span className="ltr">{pr.code}</span> — {pr.title}</Link>
+                    <span className="block text-xs text-muted">
+                      {formatDate(pr.createdAt)}
+                      {pr.warranties.map((w) => ` · ضمان ${w.workType} حتى ${formatDate(w.endDate)}`).join('')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
 
           <Panel title="السجل التاريخي">
             {p.timeline.length === 0 ? (

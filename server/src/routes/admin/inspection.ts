@@ -303,6 +303,8 @@ const saveInput = z.object({
   finishedAt: z.coerce.date().nullable().optional(),
   team: z.array(z.string().trim().max(120)).max(20).optional(),
   devicesUsed: z.array(z.string().trim().max(120)).max(40).optional(),
+  /** أجهزة الشركة المستخدمة (من سجل المعدات) */
+  equipmentIds: z.array(z.string().max(40)).max(40).optional(),
   gpsLat: z.number().min(-90).max(90).nullable().optional(),
   gpsLng: z.number().min(-180).max(180).nullable().optional(),
   summary: z.string().max(10_000).optional(),

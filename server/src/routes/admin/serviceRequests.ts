@@ -145,6 +145,7 @@ serviceRequestsAdminRouter.get(
       }),
       prisma.technician.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, specialty: true } }),
     ]);
+    const projects = await prisma.project.findMany({ where: { quoteId: { in: r.quotes.map((q) => q.id) } }, select: { id: true, code: true, quoteId: true } });
     const onsite = await onsiteOptions((r.services as { id: string }[])[0]?.id, (r.devices as { id: string }[]).map((d) => d.id));
     ok(res, {
       ...r,
@@ -156,7 +157,7 @@ serviceRequestsAdminRouter.get(
       requestTypeLabel: REQUEST_TYPE_AR[r.requestType],
       clientTypeLabel: CLIENT_TYPE_AR[r.clientType],
       events: r.events.map((e) => ({ ...e, fromStatusLabel: e.fromStatus ? SR_STATUS_AR[e.fromStatus] : null, toStatusLabel: e.toStatus ? SR_STATUS_AR[e.toStatus] : null })),
-      quotes: r.quotes.map((q) => ({ ...q, subtotal: Number(q.subtotal), discount: Number(q.discount), taxPercent: Number(q.taxPercent), visitFeeDeduction: Number(q.visitFeeDeduction), total: Number(q.total) })),
+      quotes: r.quotes.map((q) => ({ ...q, subtotal: Number(q.subtotal), discount: Number(q.discount), taxPercent: Number(q.taxPercent), visitFeeDeduction: Number(q.visitFeeDeduction), total: Number(q.total), project: projects.find((p) => p.quoteId === q.id) ?? null })),
       history: history.map((h) => ({ ...h, total: Number(h.total), statusLabel: SR_STATUS_AR[h.status] })),
       technicians,
       statuses: STATUSES.map((s) => ({ value: s, label: SR_STATUS_AR[s] })),

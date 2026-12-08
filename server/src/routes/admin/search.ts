@@ -58,6 +58,27 @@ searchRouter.get(
           .then((r) => void hits.push(...r.map((x) => ({ kind: 'report', id: x.id, title: `${x.number} (إصدار ${x.version})`, sub: x.request.name, to: `/admin/inspection/${x.id}` })))),
       );
     }
+    if (can('projects.view', 'projects.manage')) {
+      jobs.push(
+        prisma.project
+          .findMany({ where: { OR: [{ code: ci }, { title: ci }] }, take: 5, select: { id: true, code: true, title: true } })
+          .then((r) => void hits.push(...r.map((x) => ({ kind: 'project', id: x.id, title: `${x.code} — ${x.title}`, sub: '', to: `/admin/projects/${x.id}` })))),
+      );
+    }
+    if (can('equipment.manage')) {
+      jobs.push(
+        prisma.equipment
+          .findMany({ where: { OR: [{ code: ci }, { name: ci }, { serial: ci }] }, take: 5, select: { id: true, code: true, name: true } })
+          .then((r) => void hits.push(...r.map((x) => ({ kind: 'equipment', id: x.id, title: `${x.code} — ${x.name}`, sub: '', to: `/admin/equipment/${x.id}` })))),
+      );
+    }
+    if (can('quotes.manage', 'quotes.approve', 'services.requests')) {
+      jobs.push(
+        prisma.serviceQuote
+          .findMany({ where: { ...(num ? { number: num } : { title: ci }), status: { not: 'REVISED' } }, take: 5, select: { id: true, number: true, version: true, title: true, requestId: true } })
+          .then((r) => void hits.push(...r.map((x) => ({ kind: 'quote', id: x.id, title: `عرض سعر #${x.number}${x.version > 1 ? ` (نسخة ${x.version})` : ''}`, sub: x.title, to: `/admin/service-requests/${x.requestId}` })))),
+      );
+    }
     if (can('users.manage', 'hr.view')) {
       jobs.push(
         prisma.user

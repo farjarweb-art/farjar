@@ -38,6 +38,15 @@ const NAV: { group?: string; items: NavItem[] }[] = [
     ],
   },
   {
+    group: 'المشاريع والتنفيذ',
+    items: [
+      { to: '/admin/projects', label: 'المشاريع', perm: ['projects.view', 'projects.manage'] },
+      { to: '/admin/equipment', label: 'المعدات والعهد', perm: ['equipment.manage'] },
+      { to: '/admin/inventory', label: 'المواد والمخزون', perm: ['inventory.manage'] },
+      { to: '/admin/my-custody', label: 'عهدتي', perm: [] },
+    ],
+  },
+  {
     group: 'الشركات والعقود',
     items: [
       { to: '/admin/corporate', label: 'طلبات الشركات', badge: (s) => s.pendingCorporate, perm: ['corporate.manage'] },

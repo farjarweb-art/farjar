@@ -2692,6 +2692,8 @@ model InspectionReport {
   finishedAt      DateTime?
   team            Json                   @default("[]")
   devicesUsed     Json                   @default("[]")
+  /// أجهزة الشركة المستخدمة فعليًا (من سجل المعدات) — لمعرفة استخدام كل جهاز
+  equipmentIds    String[]               @default([])
   gpsLat          Float?
   gpsLng          Float?
   summary         String                 @default("")
@@ -2834,4 +2836,308 @@ model QuoteApproval {
   quote      ServiceQuote @relation(fields: [quoteId], references: [id])
 
   @@index([quoteId])
+}
+
+// ═══════════════════════════ FARJAR OS — المرحلة الثالثة: المشاريع والتنفيذ ═══════════════════════════
+
+enum ProjectStatus {
+  PLANNED // أمر عمل جديد
+  AWAITING_PAYMENT // بانتظار الدفعة حسب الشروط
+  READY // جاهز للتنفيذ (الفريق والمواد)
+  IN_PROGRESS // قيد التنفيذ
+  QUALITY_CHECK // فحص الجودة
+  AWAITING_HANDOVER // بانتظار استلام العميل
+  CLOSED // مغلق
+  ON_HOLD // متوقف مؤقتًا
+  CANCELLED // ملغى
+}
+
+/**
+ * المشروع / أمر العمل: يُنشأ من عرض سعر مقبول (أو باستثناء إداري موثق)
+ */
+model Project {
+  id              String        @id @default(cuid())
+  /// PRJ-2026-00001
+  code            String        @unique
+  title           String
+  customerId      String
+  propertyId      String?
+  requestId       String?
+  /// عرض السعر المقبول — مشروع واحد لكل عرض (يمنع التكرار عند الضغط المتكرر)
+  quoteId         String?       @unique
+  contractValue   Decimal       @db.Decimal(12, 3)
+  estimatedCost   Decimal       @default(0) @db.Decimal(12, 3)
+  status          ProjectStatus @default(PLANNED)
+  managerId       String?
+  teamIds         String[]      @default([])
+  startDate       DateTime?
+  dueDate         DateTime?
+  actualEndDate   DateTime?
+  progress        Int           @default(0)
+  description     String        @default("")
+  supervisorNotes String        @default("")
+  /// استثناء إداري موثق: إنشاء بدون موافقة، أو إغلاق دون استكمال الشروط
+  createException String?
+  closeException  String?
+  closedAt        DateTime?
+  closedById      String?
+  createdById     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  tasks      ProjectTask[]
+  photos     ProjectPhoto[]
+  checks     QualityCheck[]
+  handover   Handover?
+  warranties Warranty[]
+  reworks    Rework[]
+  movements  StockMovement[]
+
+  @@index([customerId])
+  @@index([propertyId])
+  @@index([status])
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  DONE
+}
+
+model ProjectTask {
+  id             String     @id @default(cuid())
+  projectId      String
+  title          String
+  description    String     @default("")
+  assigneeId     String?
+  startDate      DateTime?
+  dueDate        DateTime?
+  priority       Int        @default(3)
+  status         TaskStatus @default(TODO)
+  result         String     @default("")
+  supervisorNote String     @default("")
+  attachments    Json       @default("[]")
+  completedAt    DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  project        Project    @relation(fields: [projectId], references: [id])
+
+  @@index([assigneeId])
+}
+
+model ProjectPhoto {
+  id        String   @id @default(cuid())
+  projectId String
+  /// BEFORE | DURING | AFTER
+  stage     String
+  url       String
+  publicId  String?
+  caption   String   @default("")
+  byId      String?
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id])
+}
+
+/**
+ * قائمة فحص الجودة قبل التسليم
+ */
+model QualityCheck {
+  id           String   @id @default(cuid())
+  projectId    String
+  /// [{ key, label, ok, note }]
+  items        Json
+  passed       Boolean
+  note         String   @default("")
+  supervisorId String
+  createdAt    DateTime @default(now())
+  project      Project  @relation(fields: [projectId], references: [id])
+}
+
+/**
+ * محضر الاستلام: من العميل (حسابه) أو موقّع بالموقع
+ */
+model Handover {
+  id         String   @id @default(cuid())
+  projectId  String   @unique
+  accepted   Boolean
+  method     String
+  signedName String   @default("")
+  note       String   @default("")
+  customerId String?
+  byId       String?
+  ip         String?
+  createdAt  DateTime @default(now())
+  project    Project  @relation(fields: [projectId], references: [id])
+}
+
+enum WarrantyStatus {
+  ACTIVE
+  EXPIRED
+  VOID
+}
+
+/**
+ * الضمان مرتبط دائمًا بعمل منفذ وشروطه (البند 22/33)
+ */
+model Warranty {
+  id         String         @id @default(cuid())
+  projectId  String
+  workType   String
+  startDate  DateTime
+  endDate    DateTime
+  terms      String
+  exclusions String         @default("")
+  status     WarrantyStatus @default(ACTIVE)
+  createdAt  DateTime       @default(now())
+  project    Project        @relation(fields: [projectId], references: [id])
+  reworks    Rework[]
+}
+
+/**
+ * إعادة العمل أو الزيارة الناتجة عن ملاحظة سابقة — لمعرفة تكلفة الأخطاء وجودة الفريق
+ */
+model Rework {
+  id          String    @id @default(cuid())
+  projectId   String
+  warrantyId  String?
+  description String
+  cause       String    @default("")
+  cost        Decimal   @default(0) @db.Decimal(12, 3)
+  teamIds     String[]  @default([])
+  createdById String?
+  createdAt   DateTime  @default(now())
+  project     Project   @relation(fields: [projectId], references: [id])
+  warranty    Warranty? @relation(fields: [warrantyId], references: [id])
+}
+
+// ───── المعدات والعهد ─────
+
+enum EquipmentStatus {
+  AVAILABLE
+  IN_USE
+  MAINTENANCE
+  RETIRED
+  LOST
+}
+
+model Equipment {
+  id             String             @id @default(cuid())
+  /// EQ-0001
+  code           String             @unique
+  name           String
+  type           String             @default("")
+  manufacturer   String             @default("")
+  serial         String             @default("")
+  purchaseDate   DateTime?
+  purchasePrice  Decimal            @default(0) @db.Decimal(12, 3)
+  status         EquipmentStatus    @default(AVAILABLE)
+  location       String             @default("")
+  /// موعد المعايرة أو الفحص الدوري
+  calibrationDue DateTime?
+  notes          String             @default("")
+  photos         Json               @default("[]")
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  custodies      EquipmentCustody[]
+  logs           EquipmentLog[]
+}
+
+/**
+ * تسليم واستلام العهدة — عهدة مفتوحة واحدة لكل جهاز (البند 22/10)
+ */
+model EquipmentCustody {
+  id              String    @id @default(cuid())
+  equipmentId     String
+  userId          String
+  issuedAt        DateTime  @default(now())
+  issuedCondition String
+  accessories     String    @default("")
+  issuedById      String
+  /// تأكيد الموظف لاستلام العهدة
+  confirmedAt     DateTime?
+  returnedAt      DateTime?
+  returnCondition String?
+  receivedById    String?
+  equipment       Equipment @relation(fields: [equipmentId], references: [id])
+
+  @@index([equipmentId, returnedAt])
+  @@index([userId])
+}
+
+/**
+ * سجل الصيانة والأعطال والمعايرة
+ */
+model EquipmentLog {
+  id          String    @id @default(cuid())
+  equipmentId String
+  /// MAINTENANCE | FAULT | CALIBRATION
+  kind        String
+  description String
+  cost        Decimal   @default(0) @db.Decimal(12, 3)
+  date        DateTime  @default(now())
+  byId        String?
+  equipment   Equipment @relation(fields: [equipmentId], references: [id])
+}
+
+// ───── المواد والمخزون والموردون ─────
+
+model Supplier {
+  id        String          @id @default(cuid())
+  name      String
+  phone     String          @default("")
+  email     String          @default("")
+  category  String          @default("")
+  notes     String          @default("")
+  active    Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  materials Material[]
+  movements StockMovement[]
+}
+
+model Material {
+  id         String          @id @default(cuid())
+  name       String
+  unit       String
+  sku        String?         @unique
+  /// الكمية المتاحة — تتغير فقط بحركات المخزون الموثقة
+  onHand     Decimal         @default(0) @db.Decimal(14, 3)
+  minStock   Decimal         @default(0) @db.Decimal(14, 3)
+  /// متوسط تكلفة الوحدة (يُحدَّث مع كل شراء)
+  avgCost    Decimal         @default(0) @db.Decimal(12, 3)
+  supplierId String?
+  active     Boolean         @default(true)
+  createdAt  DateTime        @default(now())
+  supplier   Supplier?       @relation(fields: [supplierId], references: [id])
+  movements  StockMovement[]
+}
+
+enum MovementType {
+  PURCHASE // شراء
+  ADD // إضافة
+  ISSUE // صرف لمشروع
+  RETURN // إرجاع من مشروع
+  ADJUST // تسوية جرد
+  WASTE // إتلاف
+}
+
+model StockMovement {
+  id         String       @id @default(cuid())
+  materialId String
+  type       MovementType
+  /// موجبة للداخل، سالبة للخارج
+  qty        Decimal      @db.Decimal(14, 3)
+  unitCost   Decimal      @default(0) @db.Decimal(12, 3)
+  projectId  String?
+  supplierId String?
+  reference  String       @default("")
+  note       String       @default("")
+  byId       String
+  createdAt  DateTime     @default(now())
+  material   Material     @relation(fields: [materialId], references: [id])
+  project    Project?     @relation(fields: [projectId], references: [id])
+  supplier   Supplier?    @relation(fields: [supplierId], references: [id])
+
+  @@index([materialId, createdAt])
+  @@index([projectId])
 }

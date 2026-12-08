@@ -19,6 +19,7 @@ import {
 import { DeliveryStatusTag } from '../../components/delivery/Tags';
 import { RfqTab } from './RfqList';
 import { PropertiesTab } from './Properties';
+import { ProjectsTab } from './Projects';
 import { STORE_ENABLED } from '../../lib/features';
 import { ServiceRequestsTab } from './ServiceRequests';
 import { RewardsTab } from './RewardsTab';
@@ -134,10 +135,11 @@ type Overview = {
 const PROGRESS: RequestStatus[] = ['NEW', 'UNDER_REVIEW', 'PRICED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED'];
 const CONTRACT_STATUS: Record<OContract['status'], string> = { ACTIVE: 'ساري', EXPIRED: 'منتهي', CANCELLED: 'ملغي' };
 
-type TabKey = 'properties' | 'bookings' | 'services' | 'orders' | 'rfqs' | 'corporate' | 'tenders' | 'files' | 'payments' | 'rewards';
+type TabKey = 'properties' | 'projects' | 'bookings' | 'services' | 'orders' | 'rfqs' | 'corporate' | 'tenders' | 'files' | 'payments' | 'rewards';
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'services', label: 'الزيارات والصيانة' },
   { key: 'properties', label: 'عقاراتي' },
+  { key: 'projects', label: 'أعمال التنفيذ والضمان' },
   { key: 'bookings', label: 'حجوزات سابقة' },
   ...(STORE_ENABLED
     ? ([
@@ -179,6 +181,7 @@ function AccountView({ customer }: { customer: CustomerMe }) {
 
   const counts: Record<TabKey, number> = {
     properties: 0,
+    projects: 0,
     bookings: data?.bookings.length ?? 0,
     services: 0,
     orders: data?.orders.length ?? 0,
@@ -267,6 +270,7 @@ function AccountView({ customer }: { customer: CustomerMe }) {
           ) : data ? (
             <>
               {tab === 'properties' && <PropertiesTab />}
+              {tab === 'projects' && <ProjectsTab />}
               {tab === 'bookings' && <BookingsTab items={data.bookings} />}
               {tab === 'services' && <ServiceRequestsTab />}
               {tab === 'orders' && <OrdersTab items={data.orders} />}

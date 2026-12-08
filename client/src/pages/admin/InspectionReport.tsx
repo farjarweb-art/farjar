@@ -27,6 +27,7 @@ type Draft = {
   issues: Issue[];
   team: string;
   devicesUsed: string;
+  equipmentIds: string[];
   summary: string;
   recommendations: string;
   limitations: string;
@@ -56,6 +57,7 @@ function draftOf(r: InspectionReport): Draft {
     issues: r.issues,
     team: r.team.join('، '),
     devicesUsed: r.devicesUsed.join('، '),
+    equipmentIds: r.equipmentIds ?? [],
     summary: r.summary,
     recommendations: r.recommendations,
     limitations: r.limitations,
@@ -73,6 +75,7 @@ const payload = (d: Draft, rev: number) => ({
   issues: d.issues.filter((i) => i.location.trim() && i.description.trim().length >= 3),
   team: split(d.team),
   devicesUsed: split(d.devicesUsed),
+  equipmentIds: d.equipmentIds ?? [],
   summary: d.summary,
   recommendations: d.recommendations,
   limitations: d.limitations,
@@ -354,6 +357,7 @@ export default function InspectionReportPage() {
               ))}
               <Input label="أعضاء الفريق" disabled={!editable} value={draft.team} onChange={(e) => update((d) => ({ ...d, team: e.target.value }))} hint="افصل بفاصلة" />
               <Input label="الأجهزة المستخدمة" disabled={!editable} value={draft.devicesUsed} onChange={(e) => update((d) => ({ ...d, devicesUsed: e.target.value }))} hint="كاميرا حرارية، جهاز قياس الرطوبة…" />
+              <EquipmentPicker disabled={!editable} value={draft.equipmentIds ?? []} onChange={(ids) => update((d) => ({ ...d, equipmentIds: ids }))} />
             </div>
           </Panel>
 
@@ -592,3 +596,24 @@ function ReviseDialog({ id, onClose, onDone }: { id: string; onClose: () => void
   );
 }
 
+
+/** ربط الأجهزة المسجلة (من ملف المعدات) بالتقرير — لتتبع استخدام كل جهاز */
+function EquipmentPicker({ value, onChange, disabled }: { value: string[]; onChange: (ids: string[]) => void; disabled: boolean }) {
+  const q = useAdminQuery(() => api.get<{ id: string; code: string; name: string }[]>('/admin/field/equipment').catch(() => []), []);
+  if (!q.data?.length) return null;
+  return (
+    <div>
+      <p className="mb-1 text-sm font-medium">أجهزة الشركة المستخدمة</p>
+      <div className="flex flex-wrap gap-1.5">
+        {q.data.map((e) => {
+          const on = value.includes(e.id);
+          return (
+            <button key={e.id} type="button" disabled={disabled} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== e.id) : [...value, e.id])} className={on ? 'rounded-lg border border-primary bg-primary/10 px-2.5 py-1 text-sm' : 'rounded-lg border border-line px-2.5 py-1 text-sm'}>
+              {e.name} <span className="ltr text-xs text-muted">{e.code}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

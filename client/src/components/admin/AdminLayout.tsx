@@ -29,6 +29,9 @@ const NAV: { group?: string; items: NavItem[] }[] = [
     group: 'التشغيل الفني',
     items: [
       { to: '/admin/service-requests', label: 'الحجوزات والزيارات', badge: (s) => s.newServiceRequests ?? 0, perm: ['services.requests'] },
+      { to: '/admin/field', label: 'الزيارات الميدانية', perm: ['reports.fill', 'visits.all'] },
+      { to: '/admin/inspection', label: 'التقارير الفنية', end: true, perm: ['reports.review', 'reports.approve'] },
+      { to: '/admin/inspection-templates', label: 'نماذج الفحص والأوزان', perm: ['reports.approve'] },
       { to: '/admin/packages', label: 'إدارة الباقات', perm: ['services.manage'] },
       { to: '/admin/site-services', label: 'الخدمات والأسعار', perm: ['services.requests', 'services.manage'] },
       { to: '/admin/technicians', label: 'الفنيون', perm: ['bookings.manage', 'services.requests'] },

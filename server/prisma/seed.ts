@@ -4,6 +4,7 @@
  * لتخطي البيانات التجريبية: SEED_DEMO=false npm run seed
  */
 import { backfillProperties } from './backfillProperties';
+import { seedTemplates } from './seedTemplates';
 import 'dotenv/config';
 import { Prisma, PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -273,6 +274,7 @@ async function main() {
   console.log('✓ خدمات الشركات');
 
   await seedServices(prisma);
+  await seedTemplates(prisma);
 
   if (process.env.SEED_DEMO === 'false') {
     await backfillProperties(prisma);

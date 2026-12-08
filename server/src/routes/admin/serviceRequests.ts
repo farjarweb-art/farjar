@@ -128,7 +128,9 @@ serviceRequestsAdminRouter.get(
         media: { orderBy: { createdAt: 'asc' } },
         events: { orderBy: { createdAt: 'desc' } },
         report: true,
-        quotes: { orderBy: { number: 'asc' } },
+        quotes: { orderBy: [{ number: 'asc' }, { version: 'asc' }] },
+        inspectionReports: { orderBy: { version: 'desc' }, select: { id: true, number: true, version: true, status: true, score: true, grade: true, hasCritical: true, completion: true, approvedAt: true } },
+        property: { select: { id: true, code: true, title: true } },
         technician: { select: { id: true, name: true, phone: true } },
         customer: { select: { id: true, name: true, phone: true, email: true, companyName: true } },
       },
@@ -154,7 +156,7 @@ serviceRequestsAdminRouter.get(
       requestTypeLabel: REQUEST_TYPE_AR[r.requestType],
       clientTypeLabel: CLIENT_TYPE_AR[r.clientType],
       events: r.events.map((e) => ({ ...e, fromStatusLabel: e.fromStatus ? SR_STATUS_AR[e.fromStatus] : null, toStatusLabel: e.toStatus ? SR_STATUS_AR[e.toStatus] : null })),
-      quotes: r.quotes.map((q) => ({ ...q, subtotal: Number(q.subtotal), visitFeeDeduction: Number(q.visitFeeDeduction), total: Number(q.total) })),
+      quotes: r.quotes.map((q) => ({ ...q, subtotal: Number(q.subtotal), discount: Number(q.discount), taxPercent: Number(q.taxPercent), visitFeeDeduction: Number(q.visitFeeDeduction), total: Number(q.total) })),
       history: history.map((h) => ({ ...h, total: Number(h.total), statusLabel: SR_STATUS_AR[h.status] })),
       technicians,
       statuses: STATUSES.map((s) => ({ value: s, label: SR_STATUS_AR[s] })),
@@ -402,13 +404,29 @@ const quoteInput = z.object({
   /** نوع العرض: دراسة، تصميم، تصنيع وتركيب، إصلاح… */
   title: z.string().trim().max(120).default(''),
   items: z
-    .array(z.object({ description: z.string().trim().min(2, 'اكتب وصف البند').max(400), qty: z.coerce.number().positive('الكمية أكبر من صفر').max(100_000), unitPrice: z.coerce.number().min(0).max(1_000_000) }))
+    .array(
+      z.object({
+        description: z.string().trim().min(2, 'اكتب وصف البند').max(400),
+        qty: z.coerce.number().positive('الكمية أكبر من صفر').max(100_000),
+        unitPrice: z.coerce.number().min(0).max(1_000_000),
+        /** مواد / أجور تنفيذ / أخرى — لتحليل التكلفة */
+        kind: z.enum(['MATERIAL', 'LABOR', 'OTHER']).optional(),
+        unit: z.string().trim().max(20).optional(),
+      }),
+    )
     .min(1, 'أضف بندًا واحدًا على الأقل')
     .max(60),
   notes: z.string().trim().max(3000).default(''),
   validUntil: dateField.nullable().optional(),
   /** خصم رسوم الزيارة (الافتراضي حسب سياسة الخدمة المحفوظة في الطلب) */
   deductVisitFee: z.boolean().optional(),
+  discount: z.coerce.number().min(0).max(1_000_000).default(0),
+  taxPercent: z.coerce.number().min(0).max(50).default(0),
+  durationDays: z.coerce.number().int().min(0).max(3650).nullable().optional(),
+  paymentTerms: z.string().trim().max(1000).default(''),
+  warranty: z.string().trim().max(1000).default(''),
+  exclusions: z.string().trim().max(1000).default(''),
+  reportId: z.string().max(40).nullable().optional(),
   send: z.boolean().optional(),
 });
 
@@ -416,39 +434,75 @@ function quoteTotals(r: { total: Prisma.Decimal; finalTotal: Prisma.Decimal | nu
   const items = input.items.map((i) => ({ ...i, qty: r3(i.qty), unitPrice: r3(i.unitPrice) }));
   const subtotal = r3(items.reduce((n, i) => n + i.qty * i.unitPrice, 0));
   const deduct = input.deductVisitFee ?? r.visitFeePolicy === 'DEDUCTIBLE';
-  const visitFeeDeduction = deduct ? Math.min(effectiveTotal(r), subtotal) : 0;
-  return { items, subtotal, visitFeeDeduction: r3(visitFeeDeduction), total: r3(subtotal - visitFeeDeduction) };
+  const discount = Math.min(r3(input.discount), subtotal);
+  const visitFeeDeduction = deduct ? Math.min(effectiveTotal(r), subtotal - discount) : 0;
+  const net = subtotal - discount - visitFeeDeduction;
+  const total = r3(net * (1 + input.taxPercent / 100));
+  return { items, subtotal, discount, visitFeeDeduction: r3(visitFeeDeduction), total };
 }
 
-async function sendQuote(req: Request, r: { id: string; status: ServiceRequestStatus; customerId: string; phone: string; number: number }, quote: { id: string; number: number; title: string; total: Prisma.Decimal | number }) {
+const quoteData = (input: z.infer<typeof quoteInput>, t: ReturnType<typeof quoteTotals>) => ({
+  title: input.title,
+  items: t.items,
+  subtotal: t.subtotal,
+  discount: t.discount,
+  visitFeeDeduction: t.visitFeeDeduction,
+  total: t.total,
+  taxPercent: input.taxPercent,
+  notes: input.notes,
+  durationDays: input.durationDays ?? null,
+  paymentTerms: input.paymentTerms,
+  warranty: input.warranty,
+  exclusions: input.exclusions,
+  reportId: input.reportId ?? null,
+  validUntil: input.validUntil ? ammanToUtc(input.validUntil, '23:59') : null,
+});
+
+const canApproveQuotes = (req: Request) => req.auth!.perms.includes('quotes.approve');
+
+/** إرسال نسخة معتمدة: تُجمَّد نسختها كما رآها العميل */
+async function sendQuote(req: Request, r: { id: string; status: ServiceRequestStatus; customerId: string; phone: string; number: number }, quote: { id: string; number: number; version: number; title: string; total: Prisma.Decimal | number }) {
   const a = actor(req);
   await prisma.$transaction(async (tx) => {
-    await tx.serviceQuote.update({ where: { id: quote.id }, data: { status: 'SENT', sentAt: new Date() } });
-    await logEvent(tx, r.id, { kind: 'quote', note: `إرسال عرض السعر رقم ${quote.number}${quote.title ? ` (${quote.title})` : ''} — ${Number(quote.total)} د.أ`, actorId: a.id, actorName: a.name });
+    const q = await tx.serviceQuote.findUniqueOrThrow({ where: { id: quote.id } });
+    const { sentSnapshot: _s, ...frozen } = q;
+    await tx.serviceQuote.update({ where: { id: quote.id }, data: { status: 'SENT', sentAt: new Date(), sentSnapshot: JSON.parse(JSON.stringify(frozen)) } });
+    await logEvent(tx, r.id, { kind: 'quote', note: `إرسال عرض السعر رقم ${quote.number}${quote.version > 1 ? ` (نسخة ${quote.version})` : ''}${quote.title ? ` — ${quote.title}` : ''} — ${Number(quote.total)} د.أ`, actorId: a.id, actorName: a.name });
     await advanceStatus(tx, r, 'AWAITING_APPROVAL', a);
   });
   await tellCustomer(r, `${quote.title || 'عرض سعر'} — طلب #${r.number}`, `أرسلنا لك عرض سعر${quote.title ? ` (${quote.title})` : ''} بقيمة ${Number(quote.total)} د.أ. راجعه ووافق عليه أو ارفضه من حسابك.`);
 }
 
+/** الإرسال يحتاج نسخة معتمدة للإرسال، أو موظفًا يملك صلاحية الاعتماد */
+function assertSendable(req: Request, status: string) {
+  if (status === 'APPROVED_TO_SEND') return;
+  if (status === 'DRAFT' && canApproveQuotes(req)) return;
+  throw badRequest('عرض السعر يحتاج اعتمادًا قبل الإرسال', { code: 'NEEDS_APPROVAL' });
+}
+
 serviceRequestsAdminRouter.post(
   '/:id/quotes',
   asyncHandler(async (req, res) => {
+    if (!req.auth!.perms.includes('quotes.manage') && !req.auth!.perms.includes('services.requests')) throw badRequest('لا تملك صلاحية إنشاء عروض الأسعار');
     const input = quoteInput.parse(req.body);
     const r = await load(req.params.id);
     if (r.status === 'CANCELLED') throw badRequest('الطلب ملغي');
+    if (input.send) assertSendable(req, 'DRAFT');
     const t = quoteTotals(r, input);
     const quote = await prisma.$transaction(async (tx) => {
       const last = await tx.serviceQuote.findFirst({ where: { requestId: r.id }, orderBy: { number: 'desc' }, select: { number: true } });
-      return tx.serviceQuote.create({
-        data: { requestId: r.id, number: (last?.number ?? 0) + 1, title: input.title, items: t.items, subtotal: t.subtotal, visitFeeDeduction: t.visitFeeDeduction, total: t.total, notes: input.notes, validUntil: input.validUntil ? ammanToUtc(input.validUntil, '23:59') : null },
-      });
+      return tx.serviceQuote.create({ data: { requestId: r.id, number: (last?.number ?? 0) + 1, ...quoteData(input, t), createdById: req.auth!.sub } });
     });
     if (input.send) await sendQuote(req, r, quote);
     await audit({ actorType: 'admin', actorId: req.auth!.sub, action: 'create_quote', entity: 'service_request', entityId: r.id, meta: { quote: quote.number, total: t.total } });
-    ok(res, { id: quote.id, number: quote.number, ...t }, 201);
+    ok(res, { id: quote.id, number: quote.number, version: quote.version, ...t }, 201);
   }),
 );
 
+/**
+ * تعديل العرض: المسودة تُعدَّل مباشرة. بعد الإرسال (أو الاعتماد) يُنشأ إصدار جديد بنفس الرقم ويصبح السابق "معدّلًا"،
+ * ولا تنتقل موافقة قديمة إلى النسخة الجديدة (البند 22/4).
+ */
 serviceRequestsAdminRouter.patch(
   '/:id/quotes/:quoteId',
   asyncHandler(async (req, res) => {
@@ -456,14 +510,62 @@ serviceRequestsAdminRouter.patch(
     const r = await load(req.params.id);
     const q = await prisma.serviceQuote.findFirst({ where: { id: req.params.quoteId, requestId: r.id } });
     if (!q) throw notFound('عرض السعر غير موجود');
-    if (q.status !== 'DRAFT') throw badRequest('لا يمكن تعديل عرض سعر بعد إرساله — أنشئ عرضًا جديدًا');
+    if (['ACCEPTED', 'CANCELLED', 'REVISED'].includes(q.status)) throw badRequest('لا يمكن تعديل هذا العرض — أنشئ عرضًا جديدًا');
     const t = quoteTotals(r, input);
-    const saved = await prisma.serviceQuote.update({
-      where: { id: q.id },
-      data: { title: input.title, items: t.items, subtotal: t.subtotal, visitFeeDeduction: t.visitFeeDeduction, total: t.total, notes: input.notes, validUntil: input.validUntil ? ammanToUtc(input.validUntil, '23:59') : null },
-    });
+    let saved;
+    if (q.status === 'DRAFT' || q.status === 'PENDING_REVIEW') {
+      if (input.send) assertSendable(req, 'DRAFT');
+      saved = await prisma.serviceQuote.update({ where: { id: q.id }, data: { ...quoteData(input, t), status: 'DRAFT' } });
+    } else {
+      saved = await prisma.$transaction(async (tx) => {
+        await tx.serviceQuote.update({ where: { id: q.id }, data: { status: 'REVISED' } });
+        return tx.serviceQuote.create({
+          data: { requestId: r.id, number: q.number, version: q.version + 1, rootId: q.rootId ?? q.id, ...quoteData(input, t), createdById: req.auth!.sub },
+        });
+      });
+      await audit({ actorType: 'admin', actorId: req.auth!.sub, action: 'revise_quote', entity: 'service_request', entityId: r.id, before: { quote: q.number, version: q.version, total: Number(q.total) }, after: { version: saved.version, total: t.total } });
+      if (input.send) assertSendable(req, 'DRAFT');
+    }
     if (input.send) await sendQuote(req, r, saved);
-    ok(res, { id: saved.id, ...t });
+    ok(res, { id: saved.id, version: saved.version, ...t });
+  }),
+);
+
+/** إرسال للمراجعة / اعتماد للإرسال / إرسال / إلغاء */
+serviceRequestsAdminRouter.post(
+  '/:id/quotes/:quoteId/:action(submit|approve|send|cancel)',
+  asyncHandler(async (req, res) => {
+    const r = await load(req.params.id);
+    const q = await prisma.serviceQuote.findFirst({ where: { id: req.params.quoteId, requestId: r.id } });
+    if (!q) throw notFound('عرض السعر غير موجود');
+    const action = req.params.action;
+    if (action === 'submit') {
+      if (q.status !== 'DRAFT') throw badRequest('العرض ليس مسودة');
+      await prisma.serviceQuote.update({ where: { id: q.id }, data: { status: 'PENDING_REVIEW' } });
+    } else if (action === 'approve') {
+      if (!canApproveQuotes(req)) throw badRequest('اعتماد العروض يحتاج صلاحية خاصة');
+      if (!['DRAFT', 'PENDING_REVIEW'].includes(q.status)) throw badRequest('لا يمكن اعتماد هذا العرض');
+      await prisma.serviceQuote.update({ where: { id: q.id }, data: { status: 'APPROVED_TO_SEND', reviewedById: req.auth!.sub } });
+    } else if (action === 'send') {
+      assertSendable(req, q.status);
+      await sendQuote(req, r, q);
+    } else {
+      if (q.status === 'ACCEPTED') throw badRequest('العرض مقبول — لا يُلغى، أنشئ تسوية أو عرضًا جديدًا');
+      const { reason } = z.object({ reason: z.string().trim().min(3, 'اكتب سبب الإلغاء').max(300) }).parse(req.body);
+      await prisma.serviceQuote.update({ where: { id: q.id }, data: { status: 'CANCELLED' } });
+      await logEvent(prisma, r.id, { kind: 'quote', note: `إلغاء عرض السعر رقم ${q.number} — ${reason}`, actorId: req.auth!.sub, actorName: req.auth!.name });
+    }
+    await audit({ actorType: 'admin', actorId: req.auth!.sub, action: `quote_${action}`, entity: 'service_request', entityId: r.id, meta: { quote: q.number, version: q.version } });
+    ok(res, { ok: true });
+  }),
+);
+
+/** سجل موافقات العميل على العرض (كل نسخة) */
+serviceRequestsAdminRouter.get(
+  '/:id/quotes/:quoteId/approvals',
+  asyncHandler(async (req, res) => {
+    const rows = await prisma.quoteApproval.findMany({ where: { quote: { requestId: req.params.id, number: (await prisma.serviceQuote.findUniqueOrThrow({ where: { id: req.params.quoteId } })).number } }, orderBy: { createdAt: 'desc' } });
+    ok(res, rows.map((x) => ({ ...x, total: Number(x.total) })));
   }),
 );
 
@@ -472,7 +574,7 @@ serviceRequestsAdminRouter.delete(
   asyncHandler(async (req, res) => {
     const q = await prisma.serviceQuote.findFirst({ where: { id: req.params.quoteId, requestId: req.params.id } });
     if (!q) throw notFound('عرض السعر غير موجود');
-    if (q.status !== 'DRAFT') throw badRequest('لا يمكن حذف عرض سعر بعد إرساله');
+    if (q.status !== 'DRAFT' || q.version > 1) throw badRequest('لا يمكن حذف عرض سعر بعد إرساله — يمكن إلغاؤه');
     await prisma.serviceQuote.delete({ where: { id: q.id } });
     ok(res, { deleted: true });
   }),

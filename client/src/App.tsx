@@ -16,6 +16,8 @@ const pages = {
   ServiceBook: () => import('./pages/public/ServiceBook'),
   ServiceRequestDetail: () => import('./pages/account/ServiceRequestDetail'),
   PropertyPage: () => import('./pages/account/Properties'),
+  InspectionReportView: () => import('./pages/account/InspectionReportView'),
+  Verify: () => import('./pages/public/Verify'),
   QrRedirect: () => import('./pages/account/Properties').then((m) => ({ default: m.QrRedirect })),
   ServiceRequestPrint: () => import('./pages/account/ServiceRequestPrint'),
   BookingForm: () => import('./pages/public/BookingForm'),
@@ -54,6 +56,8 @@ const ServiceDetail = lazy(pages.ServiceDetail);
 const ServiceBook = lazy(pages.ServiceBook);
 const ServiceRequestDetail = lazy(pages.ServiceRequestDetail);
 const PropertyPage = lazy(pages.PropertyPage);
+const InspectionReportView = lazy(pages.InspectionReportView);
+const Verify = lazy(pages.Verify);
 const QrRedirect = lazy(pages.QrRedirect);
 const ServiceRequestPrint = lazy(pages.ServiceRequestPrint);
 const BookingForm = lazy(pages.BookingForm);
@@ -173,6 +177,14 @@ export default function App() {
               </Suspense>
             }
           />
+          <Route
+            path="/account/services/:id/report"
+            element={
+              <Suspense fallback={<PageLoader />}>
+                <InspectionReportView />
+              </Suspense>
+            }
+          />
         </Route>
         <Route element={<PublicLayout />}>
           <Route index element={<Home />} />
@@ -192,6 +204,7 @@ export default function App() {
           <Route path="unsubscribe" element={<Unsubscribe />} />
           <Route path="track" element={<Track />} />
           <Route path="q/:token" element={<QrRedirect />} />
+          <Route path="verify/:token" element={<Verify />} />
           <Route path="policies" element={<Policies />} />
           <Route path="store/suppliers" element={STORE_ENABLED ? <Suppliers /> : <Navigate to="/" replace />} />
           <Route path="suppliers/join" element={STORE_ENABLED ? <SupplierJoin /> : <Navigate to="/" replace />} />

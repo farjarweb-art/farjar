@@ -295,7 +295,7 @@ describe('اللافتات الإرشادية للمنشآت الصناعية', 
     const after = (await customer.get(`/api/v1/account/service-requests/${id}`)).body.data;
     expect(after.quotes.map((q: { title: string; status: string }) => [q.title, q.status])).toEqual([
       ['الدراسة', 'ACCEPTED'],
-      ['التصنيع والتركيب', 'SENT'],
+      ['التصنيع والتركيب', 'VIEWED'], // مشاهدة العميل تُسجَّل (FARJAR OS)
     ]);
     expect(after.media.some((m: { purpose: string; originalName: string }) => m.purpose === 'document' && m.originalName.startsWith('مخطط توزيع اللافتات'))).toBe(true);
   });

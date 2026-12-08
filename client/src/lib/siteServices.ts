@@ -11,7 +11,7 @@ export type SrStatus =
   | 'NEW' | 'AWAITING_CONTACT' | 'CONTACTED' | 'PENDING_CONFIRMATION' | 'CONFIRMED' | 'TECH_ASSIGNED' | 'EN_ROUTE' | 'VISIT_IN_PROGRESS'
   | 'INSPECTED' | 'REPORT_IN_PROGRESS' | 'REPORT_IN_REVIEW' | 'REPORT_SENT' | 'AWAITING_APPROVAL' | 'REPAIR_APPROVED' | 'REPAIR_IN_PROGRESS'
   | 'WORK_DONE' | 'CLOSED' | 'CANCELLED' | 'POSTPONED' | 'VISIT_FAILED';
-export type QuoteStatus = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'REJECTED';
+export type QuoteStatus = 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED_TO_SEND' | 'SENT' | 'VIEWED' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'REVISED' | 'CANCELLED';
 export type Urgency = 'NORMAL' | 'URGENT' | 'EMERGENCY';
 
 /** صفة العميل بالنسبة للعقار (نفس قائمة السيرفر) */
@@ -113,7 +113,19 @@ export function statusTone(s: SrStatus): 'neutral' | 'brand' | 'sand' | 'danger'
   return 'brand';
 }
 
-export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = { DRAFT: 'مسودة', SENT: 'بانتظار الرد', ACCEPTED: 'مقبول', REJECTED: 'مرفوض' };
+export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
+  DRAFT: 'مسودة',
+  PENDING_REVIEW: 'بانتظار المراجعة',
+  APPROVED_TO_SEND: 'معتمد للإرسال',
+  SENT: 'بانتظار الرد',
+  VIEWED: 'شاهده العميل',
+  ACCEPTED: 'مقبول',
+  REJECTED: 'مرفوض',
+  EXPIRED: 'منتهي الصلاحية',
+  REVISED: 'نسخة سابقة (عُدّل)',
+  CANCELLED: 'ملغى',
+};
+export const quoteTone = (s: QuoteStatus) => (s === 'ACCEPTED' ? 'success' : s === 'REJECTED' || s === 'CANCELLED' ? 'danger' : s === 'SENT' || s === 'VIEWED' ? 'sand' : 'neutral');
 
 export type ServiceKind = 'SERVICE' | 'PACKAGE' | 'ADDON';
 
@@ -264,6 +276,13 @@ export type ServiceQuote = {
   notes: string;
   validUntil: string | null;
   status: QuoteStatus;
+  version?: number;
+  discount?: number;
+  taxPercent?: number;
+  durationDays?: number | null;
+  paymentTerms?: string;
+  warranty?: string;
+  exclusions?: string;
   sentAt: string | null;
   respondedAt: string | null;
   createdAt: string;

@@ -51,6 +51,13 @@ searchRouter.get(
           .then((r) => void hits.push(...r.map((s) => ({ kind: 'visit', id: s.id, title: `زيارة #${s.number} — ${s.name}`, sub: s.ref, to: `/admin/service-requests/${s.id}` })))),
       );
     }
+    if (can('reports.review', 'reports.approve', 'services.requests', 'visits.all')) {
+      jobs.push(
+        prisma.inspectionReport
+          .findMany({ where: { number: ci, status: { not: 'SUPERSEDED' } }, take: 5, select: { id: true, number: true, version: true, request: { select: { name: true } } } })
+          .then((r) => void hits.push(...r.map((x) => ({ kind: 'report', id: x.id, title: `${x.number} (إصدار ${x.version})`, sub: x.request.name, to: `/admin/inspection/${x.id}` })))),
+      );
+    }
     if (can('users.manage', 'hr.view')) {
       jobs.push(
         prisma.user

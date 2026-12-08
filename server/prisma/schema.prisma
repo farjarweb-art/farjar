@@ -2136,10 +2136,16 @@ enum ServiceRequestStatus {
 }
 
 enum ServiceQuoteStatus {
-  DRAFT
-  SENT
-  ACCEPTED
-  REJECTED
+  DRAFT // مسودة
+  PENDING_REVIEW // بانتظار المراجعة
+  APPROVED_TO_SEND // معتمد للإرسال
+  SENT // مرسل للعميل
+  VIEWED // تمت المشاهدة
+  ACCEPTED // مقبول
+  REJECTED // مرفوض
+  EXPIRED // منتهي الصلاحية
+  REVISED // عُدّل (حلت محله نسخة أحدث)
+  CANCELLED // ملغى
 }
 
 enum ServiceKind {
@@ -2363,13 +2369,14 @@ model ServiceRequest {
   updatedAt       DateTime             @updatedAt
   deletedAt       DateTime?
 
-  property   Property?             @relation(fields: [propertyId], references: [id])
-  customer   Customer              @relation(fields: [customerId], references: [id])
-  technician Technician?           @relation(fields: [technicianId], references: [id])
-  media      ServiceRequestMedia[]
-  events     ServiceRequestEvent[]
-  report     ServiceReport?
-  quotes     ServiceQuote[]
+  property          Property?             @relation(fields: [propertyId], references: [id])
+  customer          Customer              @relation(fields: [customerId], references: [id])
+  technician        Technician?           @relation(fields: [technicianId], references: [id])
+  media             ServiceRequestMedia[]
+  events            ServiceRequestEvent[]
+  report            ServiceReport?
+  quotes            ServiceQuote[]
+  inspectionReports InspectionReport[]
 
   @@index([customerId])
   @@index([propertyId])
@@ -2448,11 +2455,29 @@ model ServiceQuote {
   status            ServiceQuoteStatus @default(DRAFT)
   sentAt            DateTime?
   respondedAt       DateTime?
+  /// FARJAR OS: نسخ العرض — كل تعديل بعد الإرسال ينشئ نسخة جديدة، والموافقة مرتبطة بنسخة محددة
+  version           Int                @default(1)
+  /// النسخة الأصلية (رقم العرض نفسه لكل نسخه)
+  rootId            String?
+  /// التقرير المرتبط ومدة التنفيذ وشروط الدفع والضمان والاستثناءات
+  reportId          String?
+  durationDays      Int?
+  paymentTerms      String             @default("")
+  warranty          String             @default("")
+  exclusions        String             @default("")
+  discount          Decimal            @default(0) @db.Decimal(12, 3)
+  taxPercent        Decimal            @default(0) @db.Decimal(5, 2)
+  /// نسخة مجمّدة من العرض كما أُرسل للعميل — لا تتغير
+  sentSnapshot      Json?
+  viewedAt          DateTime?
+  createdById       String?
+  reviewedById      String?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   request           ServiceRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  approvals         QuoteApproval[]
 
-  @@unique([requestId, number])
+  @@unique([requestId, number, version])
 }
 
 // ═══════════════════════════ FARJAR OS — المرحلة الأولى ═══════════════════════════
@@ -2589,4 +2614,224 @@ model ContentItem {
   updatedAt DateTime    @updatedAt
 
   @@index([kind, active, sortOrder])
+}
+
+// ═══════════════════════════ FARJAR OS — المرحلة الثانية: التقارير الفنية وAuto Score ═══════════════════════════
+
+/**
+ * نموذج فحص (قبل الشراء، رطوبة، كهرباء…) — قابل للإضافة والتعديل من الإدارة
+ */
+model InspectionTemplate {
+  id          String             @id @default(cuid())
+  slug        String             @unique
+  name        String
+  nameEn      String             @default("")
+  description String             @default("")
+  active      Boolean            @default(true)
+  sortOrder   Int                @default(0)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  sections    TemplateSection[]
+  reports     InspectionReport[]
+}
+
+model TemplateSection {
+  id         String             @id @default(cuid())
+  templateId String
+  code       String
+  name       String
+  nameEn     String             @default("")
+  /// وزن القسم من 100 — يُحفظ في التقرير وقت إنشائه فلا تتغير التقارير السابقة
+  weight     Decimal            @db.Decimal(6, 2)
+  /// درجة 1 في هذا القسم تُعد عيبًا حرجًا (الإنشائي، الكهرباء، الغاز)
+  critical   Boolean            @default(false)
+  sortOrder  Int                @default(0)
+  template   InspectionTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  items      TemplateItem[]
+
+  @@unique([templateId, code])
+}
+
+model TemplateItem {
+  id        String          @id @default(cuid())
+  sectionId String
+  name      String
+  nameEn    String          @default("")
+  /// بند أساسي: لا يُعتمد التقرير وهو غير مفحوص دون استثناء موثق
+  essential Boolean         @default(false)
+  sortOrder Int             @default(0)
+  active    Boolean         @default(true)
+  section   TemplateSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+}
+
+enum InspectionReportStatus {
+  DRAFT // مسودة لدى الفني
+  IN_REVIEW // مرسل للمشرف
+  CHANGES_REQUESTED // أعاده المشرف للتعديل
+  TECH_APPROVED // اعتمده المشرف فنيًا
+  APPROVED // اعتماد نهائي — ظاهر للعميل
+  SUPERSEDED // حلّ محله إصدار أحدث
+}
+
+/**
+ * التقرير الفني: بيانات منظمة (لا ملف PDF ثابت) — يُنشأ منها الـ PDF
+ */
+model InspectionReport {
+  id              String                 @id @default(cuid())
+  /// رقم التقرير (ثابت لكل إصداراته): RPT-2026-00001
+  number          String
+  version         Int                    @default(1)
+  requestId       String
+  templateId      String
+  status          InspectionReportStatus @default(DRAFT)
+  /// نسخة الأقسام والبنود والأوزان وحدود التصنيف وقت إنشاء التقرير
+  snapshot        Json
+  /// زمن الوصول والبدء والانتهاء وأعضاء الفريق والأجهزة المستخدمة
+  arrivedAt       DateTime?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  team            Json                   @default("[]")
+  devicesUsed     Json                   @default("[]")
+  gpsLat          Float?
+  gpsLng          Float?
+  summary         String                 @default("")
+  recommendations String                 @default("")
+  limitations     String                 @default("")
+  inaccessible    String                 @default("")
+  /// نتيجة Auto Score وقت آخر حفظ
+  score           Decimal?               @db.Decimal(5, 2)
+  completion      Decimal?               @db.Decimal(5, 2)
+  hasCritical     Boolean                @default(false)
+  grade           String?
+  sectionScores   Json                   @default("[]")
+  /// استثناء موثق لاعتماد تقرير فيه بنود أساسية غير مفحوصة
+  exceptionNote   String?
+  preparedById    String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  reviewNote      String?
+  approvedById    String?
+  approvedAt      DateTime?
+  /// سبب إنشاء إصدار جديد
+  changeReason    String?
+  previousId      String?
+  /// رمز التحقق العام (لا يكشف بيانات شخصية)
+  verifyToken     String?                @unique
+  /// رقم المراجعة للحفظ المتزامن ومنع تضارب النسخ (تابلت/دون إنترنت)
+  rev             Int                    @default(1)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  request      ServiceRequest      @relation(fields: [requestId], references: [id])
+  template     InspectionTemplate  @relation(fields: [templateId], references: [id])
+  results      ReportResult[]
+  measurements ReportMeasurement[]
+  issues       ReportIssue[]
+  photos       ReportPhoto[]
+
+  @@unique([number, version])
+  @@index([requestId])
+  @@index([status])
+}
+
+model ReportResult {
+  id          String           @id @default(cuid())
+  reportId    String
+  itemId      String
+  sectionCode String
+  itemName    String
+  /// "0".."4" أو "NA" (غير منطبق) أو "NI" (لم يُفحص) أو فارغ (لم يُعبّأ بعد)
+  score       String?
+  note        String           @default("")
+  location    String           @default("")
+  /// سبب N/A أو NI (إلزامي لهما)
+  reason      String           @default("")
+  device      String           @default("")
+  photoIds    Json             @default("[]")
+  report      InspectionReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@unique([reportId, itemId])
+}
+
+model ReportMeasurement {
+  id          String           @id @default(cuid())
+  reportId    String
+  sectionCode String           @default("")
+  kind        String
+  location    String           @default("")
+  value       String
+  unit        String           @default("")
+  device      String           @default("")
+  reference   String           @default("")
+  note        String           @default("")
+  sortOrder   Int              @default(0)
+  report      InspectionReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+}
+
+enum CauseCertainty {
+  CONFIRMED // سبب مؤكد
+  LIKELY // سبب مرجح
+  NEEDS_TESTING // يحتاج فحصًا إضافيًا
+}
+
+enum IssueSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+/**
+ * مشكلة مسجلة بشكل منفصل داخل التقرير
+ */
+model ReportIssue {
+  id              String           @id @default(cuid())
+  reportId        String
+  no              Int
+  sectionCode     String           @default("")
+  location        String
+  description     String
+  cause           String           @default("")
+  certainty       CauseCertainty   @default(LIKELY)
+  severity        IssueSeverity    @default(MEDIUM)
+  action          String           @default("")
+  priority        Int              @default(2)
+  estCost         Decimal?         @db.Decimal(12, 3)
+  device          String           @default("")
+  measurements    String           @default("")
+  treatmentStatus String           @default("OPEN")
+  recheckResult   String           @default("")
+  photoIds        Json             @default("[]")
+  report          InspectionReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+}
+
+model ReportPhoto {
+  id        String           @id @default(cuid())
+  reportId  String
+  url       String
+  publicId  String?
+  caption   String           @default("")
+  createdAt DateTime         @default(now())
+  report    InspectionReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+}
+
+/**
+ * موافقة أو رفض العميل لنسخة محددة من عرض السعر — بيانات تدقيق كاملة
+ */
+model QuoteApproval {
+  id         String       @id @default(cuid())
+  quoteId    String
+  version    Int
+  customerId String
+  decision   String
+  total      Decimal      @db.Decimal(12, 3)
+  terms      Json
+  method     String       @default("online")
+  note       String?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime     @default(now())
+  quote      ServiceQuote @relation(fields: [quoteId], references: [id])
+
+  @@index([quoteId])
 }

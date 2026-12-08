@@ -1,15 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAdminQuery, useMutation } from '../../components/admin/hooks';
+import { useAdmin } from '../../context/AdminAuth';
+import { hasPerm } from '../../context/Auth';
+import { REPORT_STATUS_LABEL, reportTone, type ReportStatus } from '../../lib/inspection';
 import { AdminPage, DefList, DetailSkeleton, Panel } from '../../components/admin/ui';
 import { PriceSummary } from '../../components/services/PriceSummary';
 import { Button, ButtonLink, Checkbox, ErrorState, Icon, Input, Select, Tag, Textarea } from '../../components/ui';
 import { api, fileHref } from '../../lib/api';
 import { cx, displayPhone, formatDate, formatDateShort, formatJOD } from '../../lib/format';
-import { SIDE_STATUSES, POLICY_TEXT, QUOTE_STATUS_LABEL, finalPricing, cleanDeviceName, QUOTE_TITLES, URGENCY_LABEL, isDocumentMedia, mapsLink, TIER_LABEL, statusTone, type QuoteItem, type RequestCore, type RequestMedia, type ServiceQuote, type SrStatus } from '../../lib/siteServices';
+import { SIDE_STATUSES, POLICY_TEXT, QUOTE_STATUS_LABEL, quoteTone, finalPricing, cleanDeviceName, QUOTE_TITLES, URGENCY_LABEL, isDocumentMedia, mapsLink, TIER_LABEL, statusTone, type QuoteItem, type RequestCore, type RequestMedia, type ServiceQuote, type SrStatus } from '../../lib/siteServices';
 import { useDocumentTitle } from '../../lib/useAsync';
 
 type Detail = RequestCore & {
+  inspectionReports?: { id: string; number: string; version: number; status: ReportStatus; score: number | null; grade: string | null; hasCritical: boolean; completion: number | null; approvedAt: string | null }[];
+  property?: { id: string; code: string; title: string } | null;
   clientTypeLabel: string;
   adminNotes: string | null;
   technicianId: string | null;
@@ -144,6 +149,7 @@ export default function ServiceRequestDetail() {
           <DocumentsPanel request={r} onChanged={q.reload} />
           <OnsitePanel request={r} onSaved={q.reload} />
           <ReportEditor request={r} onSaved={q.reload} />
+          <InspectionPanel request={r} />
           <QuotesPanel request={r} onChanged={q.reload} />
 
           <Panel title="سجل الطلب">
@@ -433,8 +439,16 @@ function QuotesPanel({ request: r, onChanged }: { request: Detail; onChanged: ()
   const [notes, setNotes] = useState('');
   const [validUntil, setValidUntil] = useState('');
   const [deduct, setDeduct] = useState(r.visitFeePolicy === 'DEDUCTIBLE');
+  const [terms, setTerms] = useState({ paymentTerms: '', warranty: '', exclusions: '', durationDays: '', discount: '0', taxPercent: '0' });
+  const { admin } = useAdmin();
+  const canApproveQ = hasPerm(admin, 'quotes.approve');
 
   function open(qt: ServiceQuote | 'new') {
+    setTerms(
+      qt === 'new'
+        ? { paymentTerms: '', warranty: '', exclusions: '', durationDays: '', discount: '0', taxPercent: '0' }
+        : { paymentTerms: qt.paymentTerms ?? '', warranty: qt.warranty ?? '', exclusions: qt.exclusions ?? '', durationDays: qt.durationDays?.toString() ?? '', discount: String(qt.discount ?? 0), taxPercent: String(qt.taxPercent ?? 0) },
+    );
     setEditing(qt);
     setItems(qt === 'new' ? [emptyItem()] : qt.items.map((i) => ({ ...i })));
     setTitle(qt === 'new' ? '' : qt.title);
@@ -443,15 +457,30 @@ function QuotesPanel({ request: r, onChanged }: { request: Detail; onChanged: ()
     setDeduct(qt === 'new' ? r.visitFeePolicy === 'DEDUCTIBLE' : qt.visitFeeDeduction > 0);
   }
   const subtotal = items.reduce((n, i) => n + (Number(i.qty) || 0) * (Number(i.unitPrice) || 0), 0);
-  const deduction = deduct ? Math.min(r.total, subtotal) : 0;
+  const disc = Math.min(Number(terms.discount) || 0, subtotal);
+  const deduction = deduct ? Math.min(r.total, subtotal - disc) : 0;
+  const grand = (subtotal - disc - deduction) * (1 + (Number(terms.taxPercent) || 0) / 100);
 
   async function save(send: boolean) {
-    const body = { title: title.trim(), items: items.filter((i) => i.description.trim()), notes, validUntil: validUntil || null, deductVisitFee: deduct, send };
+    const body = {
+      title: title.trim(), items: items.filter((i) => i.description.trim()), notes, validUntil: validUntil || null, deductVisitFee: deduct, send,
+      paymentTerms: terms.paymentTerms, warranty: terms.warranty, exclusions: terms.exclusions,
+      durationDays: terms.durationDays ? Number(terms.durationDays) : null, discount: Number(terms.discount) || 0, taxPercent: Number(terms.taxPercent) || 0,
+    };
     const ok = await m.run(send ? 'send' : 'save', () => (editing === 'new' ? api.post(`/admin/service-requests/${r.id}/quotes`, body) : api.patch(`/admin/service-requests/${r.id}/quotes/${(editing as ServiceQuote).id}`, body)), send ? 'تم إرسال عرض السعر للعميل' : 'تم حفظ عرض السعر');
     if (ok) {
       setEditing(null);
       onChanged();
     }
+  }
+  async function action(qt: ServiceQuote, a: 'submit' | 'approve' | 'send' | 'cancel', msg: string) {
+    let body: Record<string, unknown> = {};
+    if (a === 'cancel') {
+      const reason = window.prompt('سبب إلغاء العرض؟');
+      if (!reason) return;
+      body = { reason };
+    }
+    if (await m.run(`${a}-${qt.id}`, () => api.post(`/admin/service-requests/${r.id}/quotes/${qt.id}/${a}`, body), msg)) onChanged();
   }
   async function remove(qt: ServiceQuote) {
     if (await m.run(`del-${qt.id}`, () => api.del(`/admin/service-requests/${r.id}/quotes/${qt.id}`), 'تم حذف المسودة')) onChanged();
@@ -474,12 +503,27 @@ function QuotesPanel({ request: r, onChanged }: { request: Detail; onChanged: ()
         {r.quotes.map((qt) => (
           <li key={qt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2.5">
             <span className="text-[15px]">
-              {qt.title ? <b>{qt.title}</b> : 'عرض'} <span className="text-muted">رقم {qt.number}</span> — <b>{formatJOD(qt.total)}</b>
+              {qt.title ? <b>{qt.title}</b> : 'عرض'} <span className="text-muted">رقم {qt.number}{(qt.version ?? 1) > 1 && ` · نسخة ${qt.version}`}</span> — <b>{formatJOD(qt.total)}</b>
               {qt.visitFeeDeduction > 0 && <span className="text-xs text-muted"> (بعد خصم الزيارة {formatJOD(qt.visitFeeDeduction)})</span>}
             </span>
             <span className="flex flex-wrap items-center gap-1.5">
-              <Tag tone={qt.status === 'ACCEPTED' ? 'success' : qt.status === 'REJECTED' ? 'danger' : qt.status === 'SENT' ? 'sand' : 'neutral'}>{QUOTE_STATUS_LABEL[qt.status]}</Tag>
-              {qt.status === 'DRAFT' && (
+              <Tag tone={quoteTone(qt.status)}>{QUOTE_STATUS_LABEL[qt.status]}</Tag>
+              {qt.status === 'DRAFT' && !canApproveQ && (
+                <Button size="sm" variant="ghost" loading={m.pending === `submit-${qt.id}`} onClick={() => action(qt, 'submit', 'أُرسل للمراجعة')}>للمراجعة</Button>
+              )}
+              {canApproveQ && (qt.status === 'DRAFT' || qt.status === 'PENDING_REVIEW') && (
+                <Button size="sm" variant="ghost" loading={m.pending === `approve-${qt.id}`} onClick={() => action(qt, 'approve', 'اعتُمد للإرسال')}>اعتماد</Button>
+              )}
+              {qt.status === 'APPROVED_TO_SEND' && (
+                <Button size="sm" variant="ghost" loading={m.pending === `send-${qt.id}`} onClick={() => action(qt, 'send', 'أُرسل للعميل')}>إرسال</Button>
+              )}
+              {['SENT', 'VIEWED', 'REJECTED', 'EXPIRED', 'APPROVED_TO_SEND'].includes(qt.status) && (
+                <Button size="sm" variant="ghost" onClick={() => open(qt)} title="ينشئ نسخة جديدة — النسخة المرسلة تبقى محفوظة">تعديل (نسخة جديدة)</Button>
+              )}
+              {!['ACCEPTED', 'CANCELLED', 'REVISED'].includes(qt.status) && qt.status !== 'DRAFT' && (
+                <Button size="sm" variant="ghost" className="text-danger" onClick={() => action(qt, 'cancel', 'أُلغي العرض')}>إلغاء</Button>
+              )}
+              {(qt.status === 'DRAFT' || qt.status === 'PENDING_REVIEW') && (
                 <>
                   <Button size="sm" variant="ghost" onClick={() => open(qt)}>
                     تعديل
@@ -527,6 +571,14 @@ function QuotesPanel({ request: r, onChanged }: { request: Detail; onChanged: ()
             <Input label="ساري حتى (اختياري)" type="date" className="ltr text-start" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
           </div>
           <Textarea label="ملاحظات وشروط العرض" rows={3} value={notes} maxLength={3000} onChange={(e) => setNotes(e.target.value)} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input label="مدة التنفيذ (يوم)" type="number" min={0} value={terms.durationDays} onChange={(e) => setTerms((t) => ({ ...t, durationDays: e.target.value }))} optional />
+            <Input label="شروط الدفع" value={terms.paymentTerms} onChange={(e) => setTerms((t) => ({ ...t, paymentTerms: e.target.value }))} placeholder="50% مقدم و50% عند التسليم" optional />
+            <Input label="الضمان" value={terms.warranty} onChange={(e) => setTerms((t) => ({ ...t, warranty: e.target.value }))} placeholder="ضمان سنة على العزل" optional />
+            <Input label="الاستثناءات" value={terms.exclusions} onChange={(e) => setTerms((t) => ({ ...t, exclusions: e.target.value }))} optional />
+            <Input label="خصم (د.أ)" type="number" min={0} value={terms.discount} onChange={(e) => setTerms((t) => ({ ...t, discount: e.target.value }))} />
+            <Input label="ضريبة (%) إن انطبقت" type="number" min={0} max={50} value={terms.taxPercent} onChange={(e) => setTerms((t) => ({ ...t, taxPercent: e.target.value }))} />
+          </div>
           <dl className="rounded-lg bg-subtle px-3 py-2 text-sm">
             <div className="flex justify-between">
               <dt>المجموع</dt>
@@ -538,18 +590,26 @@ function QuotesPanel({ request: r, onChanged }: { request: Detail; onChanged: ()
                 <dd className="tabular-nums">− {formatJOD(deduction)}</dd>
               </div>
             )}
+            {disc > 0 && (
+              <div className="flex justify-between text-success">
+                <dt>خصم</dt>
+                <dd className="tabular-nums">− {formatJOD(disc)}</dd>
+              </div>
+            )}
             <div className="flex justify-between font-semibold">
-              <dt>الإجمالي</dt>
-              <dd className="tabular-nums">{formatJOD(subtotal - deduction)}</dd>
+              <dt>الإجمالي{Number(terms.taxPercent) > 0 && ' (شامل الضريبة)'}</dt>
+              <dd className="tabular-nums">{formatJOD(grand)}</dd>
             </div>
           </dl>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" loading={m.pending === 'save'} onClick={() => save(false)}>
               حفظ كمسودة
             </Button>
-            <Button loading={m.pending === 'send'} onClick={() => save(true)}>
-              حفظ وإرسال للعميل
-            </Button>
+            {canApproveQ && (
+              <Button loading={m.pending === 'send'} onClick={() => save(true)}>
+                حفظ وإرسال للعميل
+              </Button>
+            )}
             <Button variant="ghost" onClick={() => setEditing(null)}>
               إلغاء
             </Button>
@@ -729,5 +789,44 @@ function PhoneLink({ phone, whatsapp }: { phone: string; whatsapp: boolean }) {
         <span className="text-xs text-muted">بدون واتساب</span>
       )}
     </span>
+  );
+}
+
+/** التقرير الفني المنظم (FARJAR OS): الإصدارات والنتيجة والحالة */
+function InspectionPanel({ request: r }: { request: Detail }) {
+  const reports = r.inspectionReports ?? [];
+  return (
+    <Panel
+      title="التقرير الفني (Auto Score)"
+      actions={
+        <ButtonLink size="sm" variant="outline" to={`/admin/field/${r.id}`}>
+          {reports.length ? 'الزيارة الميدانية' : 'بدء التقرير'}
+        </ButtonLink>
+      }
+    >
+      {r.property && (
+        <p className="mb-2 text-sm">
+          العقار: <Link className="font-semibold hover:underline" to={`/admin/properties/${r.property.id}`}>{r.property.title}</Link> <span className="ltr text-muted">{r.property.code}</span>
+        </p>
+      )}
+      {reports.length === 0 ? (
+        <p className="text-sm text-muted">لم يُنشأ تقرير فني منظم لهذه الزيارة بعد.</p>
+      ) : (
+        <ul className="space-y-2">
+          {reports.map((x) => (
+            <li key={x.id}>
+              <Link to={`/admin/inspection/${x.id}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 hover:bg-subtle/60">
+                <span><span className="ltr">{x.number}</span> · إصدار {x.version}</span>
+                <span className="flex items-center gap-2">
+                  {x.score != null && <b className="tabular-nums">{x.score}</b>}
+                  {x.hasCritical && <Tag tone="danger">عيوب حرجة</Tag>}
+                  <Tag tone={reportTone(x.status)}>{REPORT_STATUS_LABEL[x.status]}</Tag>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   );
 }

@@ -5,10 +5,11 @@ import { Breadcrumbs, Button, ButtonLink, ErrorState, Icon, Modal, Skeleton, Tag
 import { useToast } from '../../context/ToastContext';
 import { ApiError, api, fileHref } from '../../lib/api';
 import { cx, formatDate, formatJOD } from '../../lib/format';
-import { CLIENT_TYPE_LABEL, URGENCY_LABEL, POLICY_TEXT, finalPricing, isDocumentMedia, QUOTE_STATUS_LABEL, STATUS_FLOW, STATUS_LABEL, TIER_LABEL, statusTone, type RequestCore, type SrStatus } from '../../lib/siteServices';
+import { CLIENT_TYPE_LABEL, URGENCY_LABEL, POLICY_TEXT, finalPricing, isDocumentMedia, QUOTE_STATUS_LABEL, quoteTone, STATUS_FLOW, STATUS_LABEL, TIER_LABEL, statusTone, type RequestCore, type SrStatus } from '../../lib/siteServices';
 import { useAsync, useDocumentTitle } from '../../lib/useAsync';
 
 type Detail = RequestCore & {
+  inspectionReports?: { id: string; number: string; version: number; approvedAt: string | null; score: number | null; grade: string | null; hasCritical: boolean; completion: number | null }[];
   canCancel: boolean;
   events: { id: string; kind: string; toStatus: SrStatus | null; toStatusLabel: string | null; note: string | null; createdAt: string }[];
 };
@@ -92,19 +93,40 @@ export default function ServiceRequestDetail() {
       )}
 
       {/* عروض أسعار الإصلاح بانتظار الرد */}
+      {r.inspectionReports && r.inspectionReports.length > 0 && (() => {
+        const ir = r.inspectionReports[r.inspectionReports.length - 1];
+        return (
+          <section className={cx('mt-6 rounded-xl border p-5', ir.hasCritical ? 'border-danger' : 'border-ink')}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg">التقرير الفني المعتمد</h2>
+                <p className="text-sm text-muted"><span className="ltr">{ir.number}</span> · إصدار {ir.version}{ir.approvedAt && ` · ${formatDate(ir.approvedAt)}`}</p>
+              </div>
+              <div className="text-end">
+                {ir.score != null && <p className="text-2xl font-bold tabular-nums">{ir.score}<span className="text-sm text-muted"> / 100</span></p>}
+                <p className={cx('text-sm font-semibold', ir.hasCritical && 'text-danger')}>{ir.grade}</p>
+              </div>
+            </div>
+            <ButtonLink className="mt-3" to={`/account/services/${r.id}/report`}>
+              <Icon name="file" className="h-4 w-4" /> عرض التقرير الكامل وتحميله PDF
+            </ButtonLink>
+          </section>
+        );
+      })()}
+
       {r.quotes.map((qt) => (
-        <section key={qt.id} className={cx('mt-6 rounded-xl border p-5', qt.status === 'SENT' ? 'border-ink' : 'border-line')}>
+        <section key={qt.id} className={cx('mt-6 rounded-xl border p-5', qt.status === 'SENT' || qt.status === 'VIEWED' ? 'border-ink' : 'border-line', qt.status === 'REVISED' && 'opacity-60')}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 className="text-lg">
-                {qt.title ? `عرض سعر ${qt.title}` : 'عرض سعر الإصلاح'} <span className="text-muted">— رقم {qt.number}</span>
+                {qt.title ? `عرض سعر ${qt.title}` : 'عرض سعر الإصلاح'} <span className="text-muted">— رقم {qt.number}{(qt.version ?? 1) > 1 && ` · نسخة ${qt.version}`}</span>
               </h2>
               <p className="text-sm text-muted">
                 {qt.sentAt && formatDate(qt.sentAt)}
                 {qt.validUntil && ` · ساري حتى ${formatDate(qt.validUntil)}`}
               </p>
             </div>
-            <Tag tone={qt.status === 'ACCEPTED' ? 'success' : qt.status === 'REJECTED' ? 'danger' : 'sand'}>{QUOTE_STATUS_LABEL[qt.status]}</Tag>
+            <Tag tone={quoteTone(qt.status)}>{QUOTE_STATUS_LABEL[qt.status]}</Tag>
           </div>
           <ul className="mt-3 divide-y divide-line text-[15px]">
             {qt.items.map((i, n) => (
@@ -119,8 +141,17 @@ export default function ServiceRequestDetail() {
           {qt.visitFeeDeduction > 0 && <p className="mt-2 text-sm text-success">خصم رسوم الزيارة: − {formatJOD(qt.visitFeeDeduction)}</p>}
           <p className="mt-2 text-lg font-semibold">الإجمالي: {formatJOD(qt.total)}</p>
           {qt.notes && <p className="mt-2 whitespace-pre-line text-sm text-muted">{qt.notes}</p>}
+          {(qt.durationDays || qt.paymentTerms || qt.warranty || qt.exclusions) && (
+            <dl className="mt-2 grid gap-1 text-sm">
+              {qt.durationDays ? <div><dt className="inline text-muted">مدة التنفيذ: </dt><dd className="inline">{qt.durationDays} يوم</dd></div> : null}
+              {qt.paymentTerms && <div><dt className="inline text-muted">شروط الدفع: </dt><dd className="inline">{qt.paymentTerms}</dd></div>}
+              {qt.warranty && <div><dt className="inline text-muted">الضمان: </dt><dd className="inline">{qt.warranty}</dd></div>}
+              {qt.exclusions && <div><dt className="inline text-muted">الاستثناءات: </dt><dd className="inline">{qt.exclusions}</dd></div>}
+            </dl>
+          )}
+          {qt.status === 'REVISED' && <p className="mt-2 text-sm text-muted">هذه نسخة سابقة — راجع النسخة المحدّثة من العرض.</p>}
           <div className="mt-4 flex flex-wrap gap-2">
-            {qt.status === 'SENT' && (
+            {(qt.status === 'SENT' || qt.status === 'VIEWED') && (
               <>
                 <Button loading={busy === `a-${qt.id}`} onClick={() => act(`a-${qt.id}`, () => api.post(`/account/service-requests/${r.id}/quotes/${qt.id}/accept`), 'تمت الموافقة على عرض السعر — سنتواصل معك لبدء العمل')}>
                   <Icon name="check" className="h-4 w-4" /> أوافق على العرض

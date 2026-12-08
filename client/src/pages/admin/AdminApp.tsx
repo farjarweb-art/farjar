@@ -29,6 +29,12 @@ const P = {
   ServiceRequestPrint: () => import('./ServiceRequestPrint'),
   SiteServices: () => import('./SiteServices'),
   Packages: () => import('./Packages'),
+  InspectionTemplates: () => import('./InspectionTemplates'),
+  InspectionPrint: () => import('./InspectionPrint'),
+  InspectionReport: () => import('./InspectionReport'),
+  FieldList: () => import('./Field').then((m) => ({ default: m.FieldList })),
+  FieldVisit: () => import('./Field').then((m) => ({ default: m.FieldVisit })),
+  InspectionQueue: () => import('./Field').then((m) => ({ default: m.InspectionQueue })),
   Security: () => import('./Security'),
   ContentAdmin: () => import('./Content'),
   PropertyDetail: () => import('./PropertyDetail'),
@@ -89,6 +95,12 @@ const ServiceRequestDetail = lazy(P.ServiceRequestDetail);
 const ServiceRequestPrint = lazy(P.ServiceRequestPrint);
 const SiteServices = lazy(P.SiteServices);
 const PackagesAdmin = lazy(P.Packages);
+const InspectionTemplatesPage = lazy(P.InspectionTemplates);
+const InspectionPrintPage = lazy(P.InspectionPrint);
+const InspectionReportPage = lazy(P.InspectionReport);
+const FieldListPage = lazy(P.FieldList);
+const FieldVisitPage = lazy(P.FieldVisit);
+const InspectionQueuePage = lazy(P.InspectionQueue);
 const SecurityPage = lazy(P.Security);
 const ContentAdminPage = lazy(P.ContentAdmin);
 const PropertyDetailPage = lazy(P.PropertyDetail);
@@ -190,7 +202,11 @@ const s = (el: JSX.Element) => <Suspense fallback={<PageFallback />}>{el}</Suspe
 /** الصفحة الأولى: لوحة التحكم لمن يملك صلاحيتها، وإلا لوحة التوصيل */
 function Home() {
   const { admin } = useAdmin();
-  if (!hasPerm(admin, 'dashboard.view')) return <Navigate to="/admin/delivery" replace />;
+  if (!hasPerm(admin, 'dashboard.view')) {
+    // الصفحة الأولى حسب الدور: الفني لزياراته، المحاسب للمالية، وهكذا
+    const home = hasPerm(admin, 'reports.fill') ? '/admin/field' : hasPerm(admin, 'projects.view') ? '/admin/projects' : hasPerm(admin, 'finance.view') ? '/admin/finance' : '/admin/delivery';
+    return <Navigate to={home} replace />;
+  }
   return s(<Dashboard />);
 }
 
@@ -226,6 +242,9 @@ const ADMIN_PREFETCH: [RegExp, () => Promise<unknown>, boolean][] = [
   [/^\/admin\/service-requests\/[^/]+$/, P.ServiceRequestDetail, false],
   [/^\/admin\/site-services/, P.SiteServices, false],
     [/^\/admin\/packages/, P.Packages, false],
+  [/^\/admin\/inspection-templates\/?$/, P.InspectionTemplates, false],
+  [/^\/admin\/inspection\/[^\/]+\/print\/?$/, P.InspectionPrint, false],
+  [/^\/admin\/inspection\/[^\/]+\/?$/, P.InspectionReport, false],
   [/^\/admin\/security\/?$/, P.Security, false],
   [/^\/admin\/content\/?$/, P.ContentAdmin, false],
   [/^\/admin\/properties\/[^\/]+\/?$/, P.PropertyDetail, false],
@@ -272,6 +291,12 @@ export default function AdminApp() {
           <Route path="service-requests/:id/print" element={s(<ServiceRequestPrint />)} />
           <Route path="site-services" element={s(<SiteServices />)} />
           <Route path="packages" element={s(<PackagesAdmin />)} />
+          <Route path="inspection-templates" element={s(<InspectionTemplatesPage />)} />
+          <Route path="inspection/:id/print" element={s(<InspectionPrintPage />)} />
+          <Route path="inspection/:id" element={s(<InspectionReportPage />)} />
+          <Route path="field" element={s(<FieldListPage />)} />
+          <Route path="field/:id" element={s(<FieldVisitPage />)} />
+          <Route path="inspection" element={s(<InspectionQueuePage />)} />
           <Route path="security" element={s(<SecurityPage />)} />
           <Route path="content" element={s(<ContentAdminPage />)} />
           <Route path="properties/:id" element={s(<PropertyDetailPage />)} />

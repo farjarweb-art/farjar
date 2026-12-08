@@ -19,6 +19,7 @@ import { bookingsRouter } from './routes/public/bookings';
 import { filesRouter } from './routes/public/files';
 import { customerServiceRequestsRouter } from './routes/customer/serviceRequests';
 import { customerPropertiesRouter } from './routes/customer/properties';
+import { verifyRouter } from './routes/public/verify';
 import { siteServicesRouter } from './routes/public/siteServices';
 import { corporateRouter } from './routes/public/corporate';
 import { emailRouter } from './routes/public/email';
@@ -94,6 +95,7 @@ export function createApp() {
   api.use('/driver', requireStore, driverRouter);
   api.use('/notifications', notificationsRouter);
   api.use('/track', trackRouter);
+  api.use('/verify', verifyRouter);
   api.use('/market', requireStore, marketRouter);
   app.use('/api/v1', api);
   // نفس المسارات بدون رقم الإصدار: /api/auth/me و /api/admin/...

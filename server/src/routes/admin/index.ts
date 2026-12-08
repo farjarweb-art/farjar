@@ -24,6 +24,8 @@ import { propertiesRouter } from './properties';
 import { searchRouter } from './search';
 import { contentRouter } from './content';
 import { systemRouter } from './system';
+import { inspectionRouter } from './inspection';
+import { fieldRouter } from './field';
 
 export const adminRouter = Router();
 adminRouter.use(requireAdmin);
@@ -60,3 +62,5 @@ adminRouter.use('/properties', requireAccess('properties.view', 'properties.mana
 adminRouter.use('/search', searchRouter);
 adminRouter.use('/content', requireAccess('cms.manage', 'cms.manage'), contentRouter);
 adminRouter.use('/system', systemRouter);
+adminRouter.use('/inspection', requirePermission('reports.fill', 'reports.review', 'reports.approve', 'visits.all', 'services.requests'), inspectionRouter);
+adminRouter.use('/field', requirePermission('reports.fill', 'visits.all', 'services.requests'), fieldRouter);

@@ -275,6 +275,11 @@ async function main() {
 
   await seedServices(prisma);
   await seedTemplates(prisma);
+  // الصندوق الرئيسي (مرة واحدة فقط — لا يُعاد إنشاؤه إن وُجدت حسابات)
+  if ((await prisma.finAccount.count()) === 0) {
+    await prisma.finAccount.create({ data: { name: 'الصندوق الرئيسي', kind: 'CASH' } });
+    console.log('✓ الصندوق الرئيسي');
+  }
 
   if (process.env.SEED_DEMO === 'false') {
     await backfillProperties(prisma);

@@ -262,7 +262,11 @@ export function ProjectDetail() {
                   <dd className="tabular-nums">{formatJOD(p.costs.margin)}{p.costs.marginPercent != null && ` (${p.costs.marginPercent}%)`}</dd>
                 </div>
                 <div className="flex justify-between"><dt className="text-muted">المفوتر / المحصل</dt><dd className="tabular-nums">{formatJOD(p.costs.invoiced)} / {formatJOD(p.costs.collected)}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted">المستحق</dt><dd className={cx('tabular-nums', p.costs.outstanding > 0 && 'text-danger')}>{formatJOD(p.costs.outstanding)}</dd></div>
               </dl>
+              <div className="mt-3 flex flex-wrap gap-2 text-sm">
+                <Link className="text-primary hover:underline" to={`/admin/accounting/invoices?projectId=${p.id}`}>الفواتير / إصدار فاتورة</Link>
+              </div>
             </Panel>
           )}
           {p.quote && (

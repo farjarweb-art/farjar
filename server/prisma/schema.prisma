@@ -313,6 +313,9 @@ model Customer {
   pointsLedger      LoyaltyPointsLedger[]
   propertyLinks     PropertyContact[]
 
+  invoices Invoice[]
+  receipts Receipt[]
+
   @@index([name])
   @@index([deletedAt])
 }
@@ -2893,6 +2896,9 @@ model Project {
   reworks    Rework[]
   movements  StockMovement[]
 
+  invoices Invoice[]
+  vouchers Voucher[]
+
   @@index([customerId])
   @@index([propertyId])
   @@index([status])
@@ -3093,6 +3099,7 @@ model Supplier {
   createdAt DateTime        @default(now())
   materials Material[]
   movements StockMovement[]
+  vouchers  Voucher[]
 }
 
 model Material {
@@ -3140,4 +3147,413 @@ model StockMovement {
 
   @@index([materialId, createdAt])
   @@index([projectId])
+}
+
+// ═══════════════════════ FARJAR OS — المرحلة الرابعة: المالية والموارد البشرية ═══════════════════════
+
+enum FinAccountKind {
+  CASH // صندوق
+  BANK // حساب بنكي
+}
+
+/// الصناديق والحسابات البنكية
+model FinAccount {
+  id             String         @id @default(cuid())
+  name           String
+  kind           FinAccountKind @default(CASH)
+  bankName       String         @default("")
+  iban           String         @default("")
+  openingBalance Decimal        @default(0) @db.Decimal(14, 3)
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  receipts       Receipt[]
+  vouchers       Voucher[]
+}
+
+/// تصنيف الإيرادات (البند 12/1)
+enum RevenueKind {
+  INSPECTION
+  REPAIR
+  EXECUTION
+  MAINTENANCE
+  SUBSCRIPTION
+  OTHER
+}
+
+enum FinInvoiceStatus {
+  DRAFT // مسودة — قابلة للتعديل
+  ISSUED // صادرة — لا تُعدل قيمتها
+  PARTIAL // مدفوعة جزئيًا
+  PAID // مدفوعة
+  CANCELLED // ملغاة بإجراء موثق (لا تُحذف)
+}
+
+/// الفاتورة — منفصلة عن عرض السعر؛ عرض السعر ليس إيرادًا
+model Invoice {
+  id               String           @id @default(cuid())
+  number           String?          @unique
+  customerId       String
+  propertyId       String?
+  projectId        String?
+  serviceRequestId String?
+  quoteId          String?
+  kind             RevenueKind      @default(OTHER)
+  status           FinInvoiceStatus @default(DRAFT)
+  issueDate        DateTime?
+  dueDate          DateTime?
+  items            Json
+  subtotal         Decimal          @db.Decimal(14, 3)
+  discount         Decimal          @default(0) @db.Decimal(14, 3)
+  taxPercent       Decimal          @default(0) @db.Decimal(5, 2)
+  tax              Decimal          @default(0) @db.Decimal(14, 3)
+  total            Decimal          @db.Decimal(14, 3)
+  notes            String           @default("")
+  createdById      String
+  issuedById       String?
+  cancelledById    String?
+  cancelReason     String?
+  cancelledAt      DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  customer         Customer         @relation(fields: [customerId], references: [id])
+  project          Project?         @relation(fields: [projectId], references: [id])
+  receipts         Receipt[]
+  vouchers         Voucher[]
+  credits          CreditNote[]
+
+  @@index([customerId])
+  @@index([projectId])
+  @@index([status, issueDate])
+}
+
+enum EntryStatus {
+  PENDING // بانتظار الاعتماد
+  APPROVED // معتمد
+  REJECTED // مرفوض
+  REVERSED // معكوس بإجراء موثق
+}
+
+/// سند قبض — كل تحصيل له وسيلة ومرجع وتاريخ ومن سجّله
+model Receipt {
+  id             String        @id @default(cuid())
+  number         String        @unique
+  customerId     String
+  invoiceId      String?
+  accountId      String
+  amount         Decimal       @db.Decimal(14, 3)
+  method         PaymentMethod @default(CASH)
+  reference      String        @default("")
+  receivedAt     DateTime
+  /// دفعة مقدمة غير مخصصة لفاتورة
+  advance        Boolean       @default(false)
+  note           String        @default("")
+  status         EntryStatus   @default(APPROVED)
+  /// مفتاح منع التكرار عند الضغط المزدوج
+  idempotencyKey String?       @unique
+  recordedById   String
+  reversedById   String?
+  reverseReason  String?
+  reversedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  customer       Customer      @relation(fields: [customerId], references: [id])
+  invoice        Invoice?      @relation(fields: [invoiceId], references: [id])
+  account        FinAccount    @relation(fields: [accountId], references: [id])
+
+  @@index([customerId])
+  @@index([invoiceId])
+  @@index([receivedAt])
+}
+
+/// تصنيف المصروفات (البند 12/2) + الاسترداد للعملاء
+enum ExpenseCategory {
+  SALARIES
+  WAGES
+  MATERIALS
+  EQUIPMENT
+  EQUIPMENT_MAINTENANCE
+  FUEL_TRANSPORT
+  MARKETING
+  TELECOM
+  RENT_LICENSES
+  ADMIN
+  PROJECT
+  OTHER
+  REFUND // استرداد لعميل
+}
+
+/// سند صرف — يُنشأ ثم يُعتمد بصلاحية منفصلة
+model Voucher {
+  id             String          @id @default(cuid())
+  number         String          @unique
+  category       ExpenseCategory
+  amount         Decimal         @db.Decimal(14, 3)
+  accountId      String
+  date           DateTime
+  description    String
+  reference      String          @default("")
+  projectId      String?
+  supplierId     String?
+  employeeId     String?
+  customerId     String?
+  invoiceId      String?
+  payrollRunId   String?
+  recurring      Boolean         @default(false)
+  recurringOfId  String?
+  period         String?
+  status         EntryStatus     @default(PENDING)
+  idempotencyKey String?         @unique
+  createdById    String
+  approvedById   String?
+  approvedAt     DateTime?
+  rejectReason   String?
+  reversedById   String?
+  reverseReason  String?
+  reversedAt     DateTime?
+  createdAt      DateTime        @default(now())
+  account        FinAccount      @relation(fields: [accountId], references: [id])
+  project        Project?        @relation(fields: [projectId], references: [id])
+  supplier       Supplier?       @relation(fields: [supplierId], references: [id])
+  invoice        Invoice?        @relation(fields: [invoiceId], references: [id])
+
+  @@unique([recurringOfId, period])
+  @@index([category, date])
+  @@index([projectId])
+  @@index([status])
+}
+
+/// إشعار دائن / تسوية على فاتورة صادرة — بدل تعديل قيمتها
+model CreditNote {
+  id           String      @id @default(cuid())
+  number       String      @unique
+  invoiceId    String
+  amount       Decimal     @db.Decimal(14, 3)
+  reason       String
+  status       EntryStatus @default(PENDING)
+  createdById  String
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime    @default(now())
+  invoice      Invoice     @relation(fields: [invoiceId], references: [id])
+
+  @@index([invoiceId])
+}
+
+// ───────────── الموارد البشرية ─────────────
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  DAILY
+  CONTRACTOR
+  TRAINEE
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  ON_LEAVE
+  SUSPENDED
+  TERMINATED
+}
+
+/// مستويات التطور المهني الستة — قابلة للتعديل
+model CareerLevel {
+  id               String     @id @default(cuid())
+  rank             Int        @unique
+  name             String
+  skills           String     @default("")
+  responsibilities String     @default("")
+  permissions      String     @default("")
+  minScore         Int        @default(0)
+  training         String     @default("")
+  promotionPoints  Int        @default(0)
+  conditions       String     @default("")
+  employees        Employee[]
+}
+
+model Employee {
+  id               String             @id @default(cuid())
+  code             String             @unique
+  userId           String?            @unique
+  name             String
+  phone            String             @default("")
+  email            String             @default("")
+  jobTitle         String             @default("")
+  department       String             @default("")
+  managerId        String?
+  hireDate         DateTime?
+  contractType     EmploymentType     @default(FULL_TIME)
+  status           EmployeeStatus     @default(ACTIVE)
+  levelId          String?
+  skills           String[]           @default([])
+  certificates     String             @default("")
+  /// بيانات شخصية حساسة — تظهر لمن يملك hr.manage
+  nationalId       String             @default("")
+  address          String             @default("")
+  emergencyContact String             @default("")
+  /// الراتب — يظهر لمن يملك salaries.view فقط
+  baseSalary       Decimal            @default(0) @db.Decimal(12, 3)
+  allowances       Decimal            @default(0) @db.Decimal(12, 3)
+  dailyWage        Decimal            @default(0) @db.Decimal(12, 3)
+  annualLeaveDays  Int                @default(14)
+  notes            String             @default("")
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  level            CareerLevel?       @relation(fields: [levelId], references: [id])
+  manager          Employee?          @relation("EmpManager", fields: [managerId], references: [id])
+  reports          Employee[]         @relation("EmpManager")
+  documents        EmployeeDocument[]
+  attendance       Attendance[]
+  leaves           LeaveRequest[]
+  evaluations      Evaluation[]
+  trainings        Training[]
+  promotions       Promotion[]
+  payrollLines     PayrollLine[]
+}
+
+model EmployeeDocument {
+  id         String   @id @default(cuid())
+  employeeId String
+  name       String
+  url        String
+  publicId   String?
+  byId       String
+  createdAt  DateTime @default(now())
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  LEAVE
+  HOLIDAY
+}
+
+model Attendance {
+  id           String           @id @default(cuid())
+  employeeId   String
+  /// يوم العمل (YYYY-MM-DD)
+  day          String
+  checkIn      DateTime?
+  checkOut     DateTime?
+  status       AttendanceStatus @default(PRESENT)
+  lateMinutes  Int              @default(0)
+  note         String           @default("")
+  source       String           @default("admin")
+  recordedById String
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  employee     Employee         @relation(fields: [employeeId], references: [id])
+
+  @@unique([employeeId, day])
+  @@index([day])
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  UNPAID
+  OTHER
+}
+
+model LeaveRequest {
+  id            String      @id @default(cuid())
+  employeeId    String
+  type          LeaveType
+  fromDay       String
+  toDay         String
+  days          Int
+  reason        String      @default("")
+  status        EntryStatus @default(PENDING)
+  requestedById String
+  decidedById   String?
+  decisionNote  String?
+  decidedAt     DateTime?
+  createdAt     DateTime    @default(now())
+  employee      Employee    @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, fromDay])
+}
+
+/// تقييم — سجل تاريخي لا يُعدل (يُضاف تقييم جديد)
+model Evaluation {
+  id          String   @id @default(cuid())
+  employeeId  String
+  period      String
+  scores      Json
+  criteria    Json
+  total       Int
+  notes       String   @default("")
+  evaluatorId String
+  createdAt   DateTime @default(now())
+  employee    Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, createdAt])
+}
+
+model Training {
+  id         String   @id @default(cuid())
+  employeeId String
+  title      String
+  provider   String   @default("")
+  date       DateTime
+  hours      Int      @default(0)
+  passed     Boolean  @default(true)
+  note       String   @default("")
+  byId       String
+  createdAt  DateTime @default(now())
+  employee   Employee @relation(fields: [employeeId], references: [id])
+}
+
+/// الترقية لا تعتمد على النقاط وحدها: المهارة والسلامة والاعتماد الفني
+model Promotion {
+  id                String   @id @default(cuid())
+  employeeId        String
+  fromLevelId       String?
+  toLevelId         String
+  evaluationScore   Int
+  skillsConfirmed   Boolean
+  safetyConfirmed   Boolean
+  technicalApproval Boolean
+  reason            String
+  approvedById      String
+  createdAt         DateTime @default(now())
+  employee          Employee @relation(fields: [employeeId], references: [id])
+}
+
+enum PayrollStatus {
+  DRAFT
+  APPROVED
+  PAID
+}
+
+/// مسير رواتب شهري — الخصومات يدوية بمراجعة بشرية (لا خصم تلقائي)
+model PayrollRun {
+  id           String        @id @default(cuid())
+  period       String        @unique
+  status       PayrollStatus @default(DRAFT)
+  total        Decimal       @default(0) @db.Decimal(14, 3)
+  createdById  String
+  approvedById String?
+  approvedAt   DateTime?
+  paidAt       DateTime?
+  createdAt    DateTime      @default(now())
+  lines        PayrollLine[]
+}
+
+model PayrollLine {
+  id            String     @id @default(cuid())
+  runId         String
+  employeeId    String
+  base          Decimal    @db.Decimal(12, 3)
+  allowances    Decimal    @default(0) @db.Decimal(12, 3)
+  overtime      Decimal    @default(0) @db.Decimal(12, 3)
+  deductions    Decimal    @default(0) @db.Decimal(12, 3)
+  deductionNote String     @default("")
+  net           Decimal    @db.Decimal(12, 3)
+  daysWorked    Int        @default(0)
+  run           PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employee      Employee   @relation(fields: [employeeId], references: [id])
+
+  @@unique([runId, employeeId])
 }

@@ -28,7 +28,7 @@ export function nextWorkingDate(minDaysAhead = 2, offset = 0): string {
 
 export async function resetDb() {
   // كل الجداول تلقائيًا (عدا سجل الترحيلات وبيانات الباقات والولاء التي تزرعها الترحيلات)
-  const rows = await prisma.$queryRawUnsafe<{ tablename: string }[]>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'SupplierPlan', 'AdPackage', 'LoyaltyTier')`);
+  const rows = await prisma.$queryRawUnsafe<{ tablename: string }[]>(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'SupplierPlan', 'AdPackage', 'LoyaltyTier', 'CareerLevel')`);
   const tables = rows.map((r) => r.tablename);
   await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t}"`).join(', ')} CASCADE`);
   // الأرقام المعروضة تبدأ من 1000 كما في الـ migration

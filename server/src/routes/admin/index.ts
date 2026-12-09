@@ -7,6 +7,8 @@ import { insightsRouter } from './insights';
 import { dashboardRouter } from './dashboard';
 import { filesRouter } from './files';
 import { financeRouter } from './finance';
+import { accountingRouter } from './accounting';
+import { hrRouter } from './hr';
 import { ordersRouter } from './orders';
 import { productsRouter } from './products';
 import { supplierFinanceRouter } from './supplierFinance';
@@ -43,6 +45,8 @@ adminRouter.use('/site-services', requireAccess('services.requests', 'services.m
 adminRouter.use('/service-requests', requireAccess('services.requests', 'services.requests'), serviceRequestsAdminRouter);
 adminRouter.use('/corporate', requireAccess('corporate.manage', 'corporate.manage'), corporateAdminRouter);
 adminRouter.use('/files', requireAccess('customers.view', 'customers.manage'), filesRouter);
+adminRouter.use('/accounting', requirePermission('finance.view', 'finance.create', 'finance.approve'), accountingRouter);
+adminRouter.use('/hr', hrRouter);
 adminRouter.use('/finance', requireAccess('payments.view', 'payments.manage'), financeRouter);
 adminRouter.use('/supplier-finance', requireAccess('payments.view', 'payments.manage'), supplierFinanceRouter);
 adminRouter.use('/customers', requireAccess('customers.view', 'customers.manage'), customersRouter);

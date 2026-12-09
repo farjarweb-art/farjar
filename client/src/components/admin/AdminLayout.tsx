@@ -47,6 +47,13 @@ const NAV: { group?: string; items: NavItem[] }[] = [
     ],
   },
   {
+    group: 'الموارد البشرية',
+    items: [
+      { to: '/admin/hr', label: 'الموظفون والحضور', perm: ['hr.view', 'hr.manage', 'salaries.view'] },
+      { to: '/admin/my-hr', label: 'بوابتي (حضور وإجازات)', perm: [] },
+    ],
+  },
+  {
     group: 'الشركات والعقود',
     items: [
       { to: '/admin/corporate', label: 'طلبات الشركات', badge: (s) => s.pendingCorporate, perm: ['corporate.manage'] },
@@ -58,7 +65,8 @@ const NAV: { group?: string; items: NavItem[] }[] = [
   {
     group: 'المالية والتقارير',
     items: [
-      { to: '/admin/finance', label: 'المالية', perm: ['payments.view'] },
+      { to: '/admin/accounting', label: 'المالية والمحاسبة', perm: ['finance.view', 'finance.create', 'finance.approve'] },
+      { to: '/admin/finance', label: 'كشوف حسابات العملاء', perm: ['payments.view'] },
       { to: '/admin/reports', label: 'التقارير', k: 'admin.reports', perm: ['reports.view'] },
     ],
   },

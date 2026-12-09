@@ -31,7 +31,19 @@ export async function projectCosts(projectId: string) {
   };
 }
 
-/** المصروفات المباشرة والأجور والفوترة والتحصيل (تكتمل مع النظام المالي) */
-async function projectFinanceExtras(_projectId: string) {
-  return { expenses: 0, labor: 0, invoiced: 0, collected: 0 };
+/** المصروفات المباشرة والأجور (سندات صرف معتمدة) والفوترة والتحصيل — الربح المحاسبي منفصل عن التدفق النقدي */
+async function projectFinanceExtras(projectId: string) {
+  const [vouchers, invoices] = await Promise.all([
+    prisma.voucher.findMany({ where: { projectId, status: 'APPROVED', category: { not: 'REFUND' } }, select: { category: true, amount: true } }),
+    prisma.invoice.findMany({ where: { projectId, status: { in: ['ISSUED', 'PARTIAL', 'PAID'] } }, select: { id: true, total: true } }),
+  ]);
+  const labor = r3(vouchers.filter((v) => v.category === 'WAGES' || v.category === 'SALARIES').reduce((a, v) => a + Number(v.amount), 0));
+  const expenses = r3(vouchers.filter((v) => v.category !== 'WAGES' && v.category !== 'SALARIES').reduce((a, v) => a + Number(v.amount), 0));
+  const ids = invoices.map((i) => i.id);
+  const [credits, paid] = await Promise.all([
+    prisma.creditNote.aggregate({ where: { invoiceId: { in: ids }, status: 'APPROVED' }, _sum: { amount: true } }),
+    prisma.receipt.aggregate({ where: { invoiceId: { in: ids }, status: 'APPROVED' }, _sum: { amount: true } }),
+  ]);
+  const invoiced = r3(invoices.reduce((a, i) => a + Number(i.total), 0) - Number(credits._sum.amount ?? 0));
+  return { expenses, labor, invoiced, collected: r3(Number(paid._sum.amount ?? 0)) };
 }

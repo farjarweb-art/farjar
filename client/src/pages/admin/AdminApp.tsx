@@ -36,6 +36,22 @@ const P = {
   FieldVisit: () => import('./Field').then((m) => ({ default: m.FieldVisit })),
   InspectionQueue: () => import('./Field').then((m) => ({ default: m.InspectionQueue })),
   Security: () => import('./Security'),
+  AccountingOverview: () => import('./Accounting'),
+  Invoices: () => import('./Accounting').then((m) => ({ default: m.Invoices })),
+  InvoiceDetail: () => import('./Accounting').then((m) => ({ default: m.InvoiceDetail })),
+  InvoicePrint: () => import('./Accounting').then((m) => ({ default: m.InvoicePrint })),
+  Receipts: () => import('./Accounting').then((m) => ({ default: m.Receipts })),
+  ReceiptPrint: () => import('./Accounting').then((m) => ({ default: m.ReceiptPrint })),
+  Vouchers: () => import('./Accounting').then((m) => ({ default: m.Vouchers })),
+  Accounts: () => import('./Accounting').then((m) => ({ default: m.Accounts })),
+  Employees: () => import('./HR'),
+  EmployeeDetail: () => import('./HR').then((m) => ({ default: m.EmployeeDetail })),
+  AttendanceReport: () => import('./HR').then((m) => ({ default: m.AttendanceReport })),
+  Leaves: () => import('./HR').then((m) => ({ default: m.Leaves })),
+  Payroll: () => import('./HR').then((m) => ({ default: m.Payroll })),
+  PayrollDetail: () => import('./HR').then((m) => ({ default: m.PayrollDetail })),
+  HrSettings: () => import('./HR').then((m) => ({ default: m.HrSettings })),
+  MyHr: () => import('./HR').then((m) => ({ default: m.MyHr })),
   Projects: () => import('./Projects'),
   ProjectDetail: () => import('./Projects').then((m) => ({ default: m.ProjectDetail })),
   Equipment: () => import('./Assets'),
@@ -108,6 +124,22 @@ const FieldListPage = lazy(P.FieldList);
 const FieldVisitPage = lazy(P.FieldVisit);
 const InspectionQueuePage = lazy(P.InspectionQueue);
 const SecurityPage = lazy(P.Security);
+const AccountingOverviewPage = lazy(P.AccountingOverview);
+const InvoicesPage = lazy(P.Invoices);
+const InvoiceDetailPage = lazy(P.InvoiceDetail);
+const InvoicePrintPage = lazy(P.InvoicePrint);
+const ReceiptsPage = lazy(P.Receipts);
+const ReceiptPrintPage = lazy(P.ReceiptPrint);
+const VouchersPage = lazy(P.Vouchers);
+const AccountsPage = lazy(P.Accounts);
+const EmployeesPage = lazy(P.Employees);
+const EmployeeDetailPage = lazy(P.EmployeeDetail);
+const AttendanceReportPage = lazy(P.AttendanceReport);
+const LeavesPage = lazy(P.Leaves);
+const PayrollPage = lazy(P.Payroll);
+const PayrollDetailPage = lazy(P.PayrollDetail);
+const HrSettingsPage = lazy(P.HrSettings);
+const MyHrPage = lazy(P.MyHr);
 const ProjectsPage = lazy(P.Projects);
 const ProjectDetailPage = lazy(P.ProjectDetail);
 const EquipmentPage = lazy(P.Equipment);
@@ -258,6 +290,22 @@ const ADMIN_PREFETCH: [RegExp, () => Promise<unknown>, boolean][] = [
   [/^\/admin\/inspection\/[^\/]+\/print\/?$/, P.InspectionPrint, false],
   [/^\/admin\/inspection\/[^\/]+\/?$/, P.InspectionReport, false],
   [/^\/admin\/security\/?$/, P.Security, false],
+  [/^\/admin\/accounting\/?$/, P.AccountingOverview, false],
+  [/^\/admin\/accounting\/invoices\/?$/, P.Invoices, false],
+  [/^\/admin\/accounting\/invoices\/[^\/]+\/?$/, P.InvoiceDetail, false],
+  [/^\/admin\/accounting\/invoices\/[^\/]+\/print\/?$/, P.InvoicePrint, false],
+  [/^\/admin\/accounting\/receipts\/?$/, P.Receipts, false],
+  [/^\/admin\/accounting\/receipts\/[^\/]+\/print\/?$/, P.ReceiptPrint, false],
+  [/^\/admin\/accounting\/vouchers\/?$/, P.Vouchers, false],
+  [/^\/admin\/accounting\/accounts\/?$/, P.Accounts, false],
+  [/^\/admin\/hr\/?$/, P.Employees, false],
+  [/^\/admin\/hr\/employees\/[^\/]+\/?$/, P.EmployeeDetail, false],
+  [/^\/admin\/hr\/attendance\/?$/, P.AttendanceReport, false],
+  [/^\/admin\/hr\/leaves\/?$/, P.Leaves, false],
+  [/^\/admin\/hr\/payroll\/?$/, P.Payroll, false],
+  [/^\/admin\/hr\/payroll\/[^\/]+\/?$/, P.PayrollDetail, false],
+  [/^\/admin\/hr\/settings\/?$/, P.HrSettings, false],
+  [/^\/admin\/my-hr\/?$/, P.MyHr, false],
   [/^\/admin\/projects\/?$/, P.Projects, false],
   [/^\/admin\/projects\/[^\/]+\/?$/, P.ProjectDetail, false],
   [/^\/admin\/equipment\/?$/, P.Equipment, false],
@@ -316,6 +364,22 @@ export default function AdminApp() {
           <Route path="field/:id" element={s(<FieldVisitPage />)} />
           <Route path="inspection" element={s(<InspectionQueuePage />)} />
           <Route path="security" element={s(<SecurityPage />)} />
+          <Route path="accounting" element={s(<AccountingOverviewPage />)} />
+          <Route path="accounting/invoices" element={s(<InvoicesPage />)} />
+          <Route path="accounting/invoices/:id" element={s(<InvoiceDetailPage />)} />
+          <Route path="accounting/invoices/:id/print" element={s(<InvoicePrintPage />)} />
+          <Route path="accounting/receipts" element={s(<ReceiptsPage />)} />
+          <Route path="accounting/receipts/:id/print" element={s(<ReceiptPrintPage />)} />
+          <Route path="accounting/vouchers" element={s(<VouchersPage />)} />
+          <Route path="accounting/accounts" element={s(<AccountsPage />)} />
+          <Route path="hr" element={s(<EmployeesPage />)} />
+          <Route path="hr/employees/:id" element={s(<EmployeeDetailPage />)} />
+          <Route path="hr/attendance" element={s(<AttendanceReportPage />)} />
+          <Route path="hr/leaves" element={s(<LeavesPage />)} />
+          <Route path="hr/payroll" element={s(<PayrollPage />)} />
+          <Route path="hr/payroll/:id" element={s(<PayrollDetailPage />)} />
+          <Route path="hr/settings" element={s(<HrSettingsPage />)} />
+          <Route path="my-hr" element={s(<MyHrPage />)} />
           <Route path="projects" element={s(<ProjectsPage />)} />
           <Route path="projects/:id" element={s(<ProjectDetailPage />)} />
           <Route path="equipment" element={s(<EquipmentPage />)} />

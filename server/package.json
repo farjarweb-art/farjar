@@ -14,9 +14,6 @@
     "test": "jest --runInBand",
     "start:render": "prisma migrate deploy && { (tsx prisma/import-old.ts && tsx prisma/seed.ts) & node dist/index.js; }"
   },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
-  },
   "engines": {
     "node": ">=20"
   },

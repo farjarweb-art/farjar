@@ -6,7 +6,7 @@ import { Icon } from '../ui';
 import { useAdminQuery, useDebounced } from './hooks';
 
 type Hit = { kind: string; id: string; title: string; sub: string; to: string };
-const KIND: Record<string, string> = { customer: 'عميل', property: 'عقار', visit: 'زيارة', employee: 'موظف', quote: 'عرض سعر', invoice: 'فاتورة', project: 'مشروع', equipment: 'جهاز', lead: 'عميل محتمل', report: 'تقرير' };
+const KIND: Record<string, string> = { customer: 'عميل', property: 'عقار', visit: 'زيارة', employee: 'موظف', quote: 'عرض سعر', invoice: 'فاتورة', project: 'مشروع', equipment: 'جهاز', lead: 'عميل محتمل', report: 'تقرير', care: 'اشتراك CARE' };
 
 /** البحث الموحد: العميل، الهاتف، العقار، رقم الزيارة أو التقرير أو المشروع… حسب صلاحيات المستخدم */
 export function GlobalSearch() {

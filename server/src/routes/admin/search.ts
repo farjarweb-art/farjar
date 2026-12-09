@@ -86,6 +86,27 @@ searchRouter.get(
           .then((r) => void hits.push(...r.map((u) => ({ kind: 'employee', id: u.id, title: u.name, sub: u.jobRole ?? '', to: `/admin/users?q=${encodeURIComponent(u.name)}` })))),
       );
     }
+    if (can('crm.manage')) {
+      jobs.push(
+        prisma.lead
+          .findMany({ where: { OR: [{ code: ci }, { name: ci }, { phone: { contains: q.replace(/\D/g, '').slice(-9) || q } }] }, take: 5, select: { id: true, code: true, name: true, phone: true } })
+          .then((r) => void hits.push(...r.map((x) => ({ kind: 'lead', id: x.id, title: `${x.name} (عميل محتمل)`, sub: `${x.code} · ${x.phone}`, to: `/admin/crm/leads/${x.id}` })))),
+      );
+    }
+    if (can('care.manage')) {
+      jobs.push(
+        prisma.careContract
+          .findMany({ where: { OR: [{ number: ci }, { customer: { name: ci } }] }, take: 5, select: { id: true, number: true, customer: { select: { name: true } } } })
+          .then((r) => void hits.push(...r.map((x) => ({ kind: 'care', id: x.id, title: `${x.number} — ${x.customer.name}`, sub: 'FARJAR CARE', to: `/admin/care/contracts/${x.id}` })))),
+      );
+    }
+    if (can('finance.view', 'finance.create', 'finance.approve')) {
+      jobs.push(
+        prisma.invoice
+          .findMany({ where: { number: ci }, take: 5, select: { id: true, number: true, customer: { select: { name: true } } } })
+          .then((r) => void hits.push(...r.map((x) => ({ kind: 'invoice', id: x.id, title: `فاتورة ${x.number}`, sub: x.customer.name, to: `/admin/accounting/invoices/${x.id}` })))),
+      );
+    }
     await Promise.all(jobs);
     ok(res, hits);
   }),

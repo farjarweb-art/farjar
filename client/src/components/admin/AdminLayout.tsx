@@ -17,7 +17,12 @@ import { NotificationsBell } from '../NotificationsBell';
 type NavItem = { to: string; label: string; k?: MessageKey; end?: boolean; badge?: (s: DashboardStats) => number; perm: string[] };
 
 const NAV: { group?: string; items: NavItem[] }[] = [
-  { items: [{ to: '/admin', label: 'لوحة التحكم', end: true, perm: ['dashboard.view'] }] },
+  {
+    items: [
+      { to: '/admin', label: 'لوحة التحكم', end: true, perm: ['dashboard.view'] },
+      { to: '/admin/analytics', label: 'التحليل ولوحات الأقسام', perm: ['analytics.view', 'finance.view', 'crm.manage', 'hr.view', 'hr.manage', 'projects.view', 'reports.review', 'reports.approve', 'care.manage', 'services.requests', 'customers.view'] },
+    ],
+  },
   {
     group: 'العملاء والعقارات',
     items: [

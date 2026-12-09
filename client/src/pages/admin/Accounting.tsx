@@ -211,7 +211,7 @@ function BudgetModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
 export function Invoices() {
   useDocumentTitle('الفواتير');
   const [params] = useSearchParams();
-  const [filter, setFilter] = useState({ status: '', q: '' });
+  const [filter, setFilter] = useState({ status: params.get('status') ?? '', q: '' });
   const q = useAdminQuery(() => api.get<InvoiceRow[]>('/admin/accounting/invoices', { status: filter.status || undefined, q: filter.q || undefined, projectId: params.get('projectId') || undefined }), [filter.status, filter.q], { keep: true });
   const f = useFin();
   const [create, setCreate] = useState(Boolean(params.get('projectId') || params.get('quoteId')));
@@ -581,7 +581,8 @@ function VoucherModal({ v: edit, onClose, onDone }: { v?: Voucher; onClose: () =
 
 export function Vouchers() {
   useDocumentTitle('المصروفات وسندات الصرف');
-  const [filter, setFilter] = useState({ status: '', category: '' });
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState({ status: params.get('status') ?? '', category: params.get('category') ?? '' });
   const q = useAdminQuery(() => api.get<Voucher[]>('/admin/accounting/vouchers', { status: filter.status || undefined, category: filter.category || undefined }), [filter.status, filter.category], { keep: true });
   const f = useFin();
   const m = useMutation();

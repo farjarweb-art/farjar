@@ -36,6 +36,8 @@ const P = {
   FieldVisit: () => import('./Field').then((m) => ({ default: m.FieldVisit })),
   InspectionQueue: () => import('./Field').then((m) => ({ default: m.InspectionQueue })),
   Security: () => import('./Security'),
+  AnalyticsBoard: () => import('./Analytics'),
+  ParetoReport: () => import('./Analytics').then((m) => ({ default: m.ParetoReport })),
   Leads: () => import('./CRM'),
   LeadDetail: () => import('./CRM').then((m) => ({ default: m.LeadDetail })),
   CrmStats: () => import('./CRM').then((m) => ({ default: m.CrmStats })),
@@ -132,6 +134,8 @@ const FieldListPage = lazy(P.FieldList);
 const FieldVisitPage = lazy(P.FieldVisit);
 const InspectionQueuePage = lazy(P.InspectionQueue);
 const SecurityPage = lazy(P.Security);
+const AnalyticsBoardPage = lazy(P.AnalyticsBoard);
+const ParetoReportPage = lazy(P.ParetoReport);
 const LeadsPage = lazy(P.Leads);
 const LeadDetailPage = lazy(P.LeadDetail);
 const CrmStatsPage = lazy(P.CrmStats);
@@ -306,6 +310,9 @@ const ADMIN_PREFETCH: [RegExp, () => Promise<unknown>, boolean][] = [
   [/^\/admin\/inspection\/[^\/]+\/print\/?$/, P.InspectionPrint, false],
   [/^\/admin\/inspection\/[^\/]+\/?$/, P.InspectionReport, false],
   [/^\/admin\/security\/?$/, P.Security, false],
+  [/^\/admin\/analytics\/?$/, P.AnalyticsBoard, false],
+  [/^\/admin\/analytics\/[^\/]+\/?$/, P.AnalyticsBoard, false],
+  [/^\/admin\/analytics-pareto\/?$/, P.ParetoReport, false],
   [/^\/admin\/crm\/?$/, P.Leads, false],
   [/^\/admin\/crm\/leads\/[^\/]+\/?$/, P.LeadDetail, false],
   [/^\/admin\/crm\/stats\/?$/, P.CrmStats, false],
@@ -388,6 +395,9 @@ export default function AdminApp() {
           <Route path="field/:id" element={s(<FieldVisitPage />)} />
           <Route path="inspection" element={s(<InspectionQueuePage />)} />
           <Route path="security" element={s(<SecurityPage />)} />
+          <Route path="analytics" element={s(<AnalyticsBoardPage />)} />
+          <Route path="analytics/:key" element={s(<AnalyticsBoardPage />)} />
+          <Route path="analytics-pareto" element={s(<ParetoReportPage />)} />
           <Route path="crm" element={s(<LeadsPage />)} />
           <Route path="crm/leads/:id" element={s(<LeadDetailPage />)} />
           <Route path="crm/stats" element={s(<CrmStatsPage />)} />

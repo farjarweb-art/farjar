@@ -23,6 +23,7 @@ const NAV: { group?: string; items: NavItem[] }[] = [
     items: [
       { to: '/admin/customers', label: 'العملاء', perm: ['customers.view'] },
       { to: '/admin/properties', label: 'العقارات', perm: ['properties.view', 'properties.manage'] },
+      { to: '/admin/care', label: 'FARJAR CARE — الاشتراكات', perm: ['care.manage'] },
     ],
   },
   {
@@ -73,6 +74,7 @@ const NAV: { group?: string; items: NavItem[] }[] = [
   {
     group: 'المحتوى والتسويق',
     items: [
+      { to: '/admin/crm', label: 'العملاء المحتملون والمبيعات', perm: ['crm.manage'] },
       { to: '/admin/content', label: 'إدارة المحتوى', perm: ['cms.manage'] },
       { to: '/admin/newsletter', label: 'النشرة البريدية', perm: ['newsletter.manage'] },
     ],

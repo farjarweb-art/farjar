@@ -1,6 +1,7 @@
 import { clientIp } from '../../lib/clientIp';
 import { customerPropertyAccess } from '../../services/properties.service';
 import { presentReport, reportInclude } from '../admin/inspection';
+import { advanceLeadForCustomer } from '../../services/crm.service';
 import { Router } from 'express';
 import { z } from 'zod';
 import { audit } from '../../lib/audit';
@@ -149,6 +150,8 @@ customerServiceRequestsRouter.post(
     });
     emitAdmin({ type: 'service_request.updated', id: r.id, title: `${accept ? 'موافقة' : 'رفض'} عرض إصلاح — طلب #${r.number}` });
     await audit({ actorType: 'customer', actorId: req.auth!.sub, action: accept ? 'quote_accept' : 'quote_reject', entity: 'service_request', entityId: r.id });
+    if (accept) await advanceLeadForCustomer(req.auth!.sub, 'WON', 'وافق العميل على عرض السعر');
+    else await advanceLeadForCustomer(req.auth!.sub, 'AWAITING_DECISION', 'رفض العميل عرض السعر — بانتظار القرار/المتابعة');
     ok(res, result);
   }),
 );

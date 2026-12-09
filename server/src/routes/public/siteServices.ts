@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { captureLead, sourceFromUtm } from '../../services/crm.service';
 import { Router } from 'express';
 import { z } from 'zod';
 import { audit } from '../../lib/audit';
@@ -351,6 +352,12 @@ siteServicesRouter.post(
     const wa = await notifyAdmin(text, { entityType: 'service_request', entityId: created.id });
     emitAdmin({ type: 'service_request.created', id: created.id, title: `طلب معاينة #${created.number} — ${price.services[0].name}` });
     await audit({ actorType: 'customer', actorId: req.auth!.sub, action: 'create', entity: 'service_request', entityId: created.id });
+    // CRM: كل حجز يُسجل/يُحدّث عميلًا محتملًا بمصدره وحملته (مرحلة: حجز زيارة)
+    await captureLead(prisma, {
+      name: input.name, phone: input.phone, customerId: req.auth!.sub, serviceRequestId: created.id, stage: 'VISIT_BOOKED',
+      utm: input.utm ?? null, source: input.utm ? undefined : sourceFromUtm(null, input.source), serviceInterest: price.services.map((s) => s.name).join('، '), area: input.area,
+      expectedValue: price.total, note: `حجز طلب #${created.number}`,
+    }).catch((e) => console.error('lead capture failed', e));
 
     ok(res, { id: created.id, number: created.number, ref: created.ref, status: created.status, total: price.total, scheduledAt: created.scheduledAt, message: text, whatsapp: { link: wa.link, sent: wa.sent } }, 201);
   }),

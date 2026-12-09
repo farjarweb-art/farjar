@@ -36,6 +36,7 @@ import {
   type VisitQuote,
   type Zone,
 } from '../../lib/siteServices';
+import { storedUtm } from '../../lib/utm';
 import { useAsync, useDocumentTitle } from '../../lib/useAsync';
 import { prepareWhatsAppWindow } from '../../lib/whatsapp';
 
@@ -175,7 +176,8 @@ export default function ServiceBook() {
       .catch(() => setLinked(null));
   }, [propertyId]);
   // مصدر وصول العميل ومعلمات الحملة (UTM) — لتحليل التسويق
-  const utm = Object.fromEntries([...params.entries()].filter(([k]) => k.startsWith('utm_')).map(([k, x]) => [k, x.slice(0, 200)]));
+  const urlUtm = Object.fromEntries([...params.entries()].filter(([k]) => k.startsWith('utm_')).map(([k, x]) => [k, x.slice(0, 200)]));
+  const utm: Record<string, string> = Object.keys(urlUtm).length ? urlUtm : storedUtm() ?? {};
 
   const property = PROPERTIES.find((p) => p.label === v.propertyType);
   const audience: Audience = tab;

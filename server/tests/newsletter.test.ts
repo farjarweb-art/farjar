@@ -18,12 +18,12 @@ async function waitDone(admin: Awaited<ReturnType<typeof createAdmin>>, id: stri
 
 describe('النشرة البريدية', () => {
   it('ترسل للمسجّلين الموافقين فقط، وتسجل العدادات', async () => {
-    await createCustomer({ phone: '0791000001', email: 'a@example.com' });
-    await createCustomer({ phone: '0791000002', email: 'b@example.com' });
+    await createCustomer({ phone: '0791000001', email: 'a@example.com', emailOptIn: true });
+    await createCustomer({ phone: '0791000002', email: 'b@example.com', emailOptIn: true });
     await createCustomer({ phone: '0791000003' });
     // حساب قديم بلا بريد (قبل جعل البريد إلزاميًا)
     await prisma.customer.update({ where: { phone: '962791000003' }, data: { email: null } });
-    const out = await createCustomer({ phone: '0791000004', email: 'c@example.com' });
+    const out = await createCustomer({ phone: '0791000004', email: 'c@example.com', emailOptIn: true });
     await out.patch('/api/auth/profile').send({ emailOptIn: false });
 
     const admin = await createAdmin();
@@ -57,7 +57,7 @@ describe('النشرة البريدية', () => {
   });
 
   it('العميل والزائر لا يصلان للنشرة، والتحقق بالعربي', async () => {
-    const c = await createCustomer({ email: 'x@example.com' });
+    const c = await createCustomer({ email: 'x@example.com', emailOptIn: true });
     expect((await c.post('/api/admin/newsletter').send({ subject: 'x', body: 'y' })).status).toBe(403);
     expect((await request(app).get('/api/admin/newsletter')).status).toBe(401);
     const admin = await createAdmin();
@@ -67,7 +67,7 @@ describe('النشرة البريدية', () => {
   });
 
   it('إلغاء الاشتراك برابط موقّع فقط', async () => {
-    const agent = await createCustomer({ email: 'u@example.com' });
+    const agent = await createCustomer({ email: 'u@example.com', emailOptIn: true });
     const me = await agent.get('/api/auth/me');
     const id = me.body.data.id;
     const wrong = await request(app).post(`/api/email/unsubscribe?c=${id}&t=invalid-token`);

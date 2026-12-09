@@ -1,4 +1,5 @@
 import { Prisma, type ServiceRequestStatus } from '@prisma/client';
+import { advanceLeadForCustomer } from '../../services/crm.service';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { audit } from '../../lib/audit';
@@ -471,6 +472,7 @@ async function sendQuote(req: Request, r: { id: string; status: ServiceRequestSt
     await logEvent(tx, r.id, { kind: 'quote', note: `إرسال عرض السعر رقم ${quote.number}${quote.version > 1 ? ` (نسخة ${quote.version})` : ''}${quote.title ? ` — ${quote.title}` : ''} — ${Number(quote.total)} د.أ`, actorId: a.id, actorName: a.name });
     await advanceStatus(tx, r, 'AWAITING_APPROVAL', a);
   });
+  await advanceLeadForCustomer(r.customerId, 'PROPOSAL_SENT', `أُرسل عرض سعر بقيمة ${Number(quote.total)} د.أ`, Number(quote.total));
   await tellCustomer(r, `${quote.title || 'عرض سعر'} — طلب #${r.number}`, `أرسلنا لك عرض سعر${quote.title ? ` (${quote.title})` : ''} بقيمة ${Number(quote.total)} د.أ. راجعه ووافق عليه أو ارفضه من حسابك.`);
 }
 

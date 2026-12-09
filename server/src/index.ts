@@ -1,6 +1,8 @@
 import { env } from './config/env';
 import { createApp } from './app';
 import { startContractReminderJob } from './jobs/contractReminders';
+import { startCareAlertsJob } from './jobs/careAlerts';
+import { startOutboxJob } from './services/outbox';
 import { startMarketJobs } from './jobs/market';
 import { prisma } from './lib/prisma';
 import { markInterruptedCampaigns } from './services/email.service';
@@ -19,6 +21,8 @@ const server = app.listen(env.PORT, () => {
 });
 
 startContractReminderJob();
+startCareAlertsJob();
+startOutboxJob();
 startMarketJobs();
 markInterruptedCampaigns().catch((e) => console.error('markInterruptedCampaigns', e));
 // تنظيف رموز التحقق المنتهية يوميًا

@@ -6,6 +6,7 @@ import { useSite } from '../../context/SiteContext';
 import { api } from '../../lib/api';
 import { BRAND } from '../../lib/brand';
 import { displayPhone, waLink } from '../../lib/format';
+import { CareSection } from '../../components/care/CareSection';
 import { PackagesShowcase, TrustBar } from '../../components/services/Packages';
 import { type ServiceCard } from '../../lib/siteServices';
 import { useAsync, useDocumentTitle } from '../../lib/useAsync';
@@ -41,6 +42,7 @@ export default function Home() {
       <Commitments />
       <WorkSection />
       <ServicesOverview />
+      <CareSection />
       <Faq />
     </>
   );

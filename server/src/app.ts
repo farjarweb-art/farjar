@@ -20,6 +20,8 @@ import { filesRouter } from './routes/public/files';
 import { customerServiceRequestsRouter } from './routes/customer/serviceRequests';
 import { customerPropertiesRouter } from './routes/customer/properties';
 import { customerProjectsRouter } from './routes/customer/projects';
+import { customerCareRouter } from './routes/customer/care';
+import { publicCareRouter } from './routes/public/care';
 import { verifyRouter } from './routes/public/verify';
 import { siteServicesRouter } from './routes/public/siteServices';
 import { corporateRouter } from './routes/public/corporate';
@@ -91,6 +93,8 @@ export function createApp() {
   api.use('/account/service-requests', customerServiceRequestsRouter);
   api.use('/account/properties', customerPropertiesRouter);
   api.use('/account/projects', customerProjectsRouter);
+  api.use('/account/care', customerCareRouter);
+  api.use('/care', publicCareRouter);
   api.use('/account', accountRouter);
   api.use('/admin', adminRouter);
   api.use('/vendor', requireStore, vendorRouter);

@@ -40,7 +40,7 @@ export default function Register() {
   const [error, setError] = useState<string | null>(null);
   const [claim, setClaim] = useState<string | null>(null);
   const [phoneTaken, setPhoneTaken] = useState(false);
-  const [optIn, setOptIn] = useState(true);
+  const [optIn, setOptIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 

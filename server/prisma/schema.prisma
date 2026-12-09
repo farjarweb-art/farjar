@@ -284,7 +284,7 @@ model Customer {
   /// وقت إنشاء الحساب بالتسجيل الذاتي (فارغ للعملاء المنشئين تلقائيًا من الحجز)
   registeredAt    DateTime?
   /// موافقة على استلام النشرة البريدية (منتجات وخدمات جديدة) — يمكن إلغاؤها من الحساب أو رابط البريد
-  emailOptIn      Boolean   @default(true)
+  emailOptIn      Boolean   @default(false)
   /// تأكيد ملكية البريد برمز OTP
   emailVerifiedAt DateTime?
   createdAt       DateTime  @default(now())
@@ -315,6 +315,8 @@ model Customer {
 
   invoices Invoice[]
   receipts Receipt[]
+
+  careContracts CareContract[]
 
   @@index([name])
   @@index([deletedAt])
@@ -3221,6 +3223,8 @@ model Invoice {
   vouchers         Voucher[]
   credits          CreditNote[]
 
+  careContractId String?
+
   @@index([customerId])
   @@index([projectId])
   @@index([status, issueDate])
@@ -3556,4 +3560,239 @@ model PayrollLine {
   employee      Employee   @relation(fields: [employeeId], references: [id])
 
   @@unique([runId, employeeId])
+}
+
+// ═══════════════════════ FARJAR OS — المرحلة الخامسة: CRM و FARJAR CARE والإشعارات ═══════════════════════
+
+enum LeadStage {
+  NEW // عميل محتمل جديد
+  CONTACTED // تم التواصل
+  INTERESTED // مهتم
+  INFO_REQUESTED // طلب معلومات
+  QUOTE_REQUESTED // طلب عرض سعر
+  VISIT_BOOKED // حجز زيارة
+  PROPOSAL_SENT // تم تقديم العرض
+  AWAITING_DECISION // بانتظار القرار
+  WON // تم البيع
+  LOST // لم تتم الصفقة
+}
+
+enum LeadSource {
+  WEBSITE
+  INSTAGRAM
+  FACEBOOK
+  TIKTOK
+  GOOGLE
+  WHATSAPP
+  REFERRAL
+  WALK_IN
+  PAID_CAMPAIGN
+  PARTNERSHIP
+  OTHER
+}
+
+enum LostReason {
+  PRICE
+  TIMING
+  NO_NEED
+  COMPETITOR
+  NOT_FEASIBLE
+  NO_RESPONSE
+  OTHER
+}
+
+/// حملة تسويقية — رمزها يُستخدم في utm_campaign
+model Campaign {
+  id        String     @id @default(cuid())
+  name      String
+  code      String     @unique
+  source    LeadSource @default(PAID_CAMPAIGN)
+  startDate DateTime?
+  endDate   DateTime?
+  budget    Decimal    @default(0) @db.Decimal(12, 3)
+  /// الإنفاق الفعلي (لحساب تكلفة اكتساب العميل)
+  spend     Decimal    @default(0) @db.Decimal(12, 3)
+  notes     String     @default("")
+  active    Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  leads     Lead[]
+}
+
+/// العميل المحتمل — كل من يتواصل لأول مرة
+model Lead {
+  id               String         @id @default(cuid())
+  code             String         @unique
+  name             String
+  phone            String
+  email            String         @default("")
+  source           LeadSource     @default(OTHER)
+  campaignId       String?
+  utm              Json?
+  serviceInterest  String         @default("")
+  area             String         @default("")
+  ownerId          String?
+  stage            LeadStage      @default(NEW)
+  nextFollowUpAt   DateTime?
+  expectedValue    Decimal        @default(0) @db.Decimal(12, 3)
+  lostReason       LostReason?
+  lostNote         String?
+  customerId       String?
+  serviceRequestId String?
+  notes            String         @default("")
+  wonAt            DateTime?
+  lostAt           DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  campaign         Campaign?      @relation(fields: [campaignId], references: [id])
+  activities       LeadActivity[]
+
+  @@index([phone])
+  @@index([stage, nextFollowUpAt])
+  @@index([customerId])
+  @@index([createdAt])
+}
+
+model LeadActivity {
+  id        String     @id @default(cuid())
+  leadId    String
+  /// NOTE | CALL | WHATSAPP | STAGE | SYSTEM
+  kind      String
+  text      String     @default("")
+  fromStage LeadStage?
+  toStage   LeadStage?
+  byId      String?
+  createdAt DateTime   @default(now())
+  lead      Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+}
+
+enum CarePriority {
+  STANDARD
+  HIGH
+  URGENT
+}
+
+/// باقة FARJAR CARE — حدود الخدمة واضحة: المشمول وغير المشمول وحدود الاستفادة
+model CarePlan {
+  id                String         @id @default(cuid())
+  name              String
+  description       String         @default("")
+  visitsPerYear     Int
+  included          String[]       @default([])
+  excluded          String[]       @default([])
+  limits            String         @default("")
+  price             Decimal        @db.Decimal(12, 3)
+  durationMonths    Int            @default(12)
+  renewalTerms      String         @default("")
+  cancellationTerms String         @default("")
+  priority          CarePriority   @default(STANDARD)
+  eligibleTypes     String[]       @default([])
+  showOnHome        Boolean        @default(true)
+  active            Boolean        @default(true)
+  sortOrder         Int            @default(0)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  contracts         CareContract[]
+}
+
+enum CareStatus {
+  DRAFT // بانتظار التفعيل/الدفع
+  ACTIVE
+  SUSPENDED // معلق
+  EXPIRED
+  CANCELLED
+  RENEWED // جُدد بعقد لاحق
+}
+
+/// عقد الصيانة الدورية — الشروط محفوظة كما وقت التعاقد
+model CareContract {
+  id            String      @id @default(cuid())
+  number        String      @unique
+  customerId    String
+  planId        String
+  planSnapshot  Json
+  propertyIds   String[]
+  startDate     DateTime
+  endDate       DateTime
+  value         Decimal     @db.Decimal(12, 3)
+  status        CareStatus  @default(DRAFT)
+  renewalOfId   String?     @unique
+  notes         String      @default("")
+  createdById   String
+  activatedAt   DateTime?
+  suspendReason String?
+  cancelReason  String?
+  cancelledAt   DateTime?
+  cancelledById String?
+  /// الأثر المالي والتعاقدي عند الإلغاء (المفوتر والمحصل والزيارات المنفذة والمستحق)
+  cancellation  Json?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  customer      Customer    @relation(fields: [customerId], references: [id])
+  plan          CarePlan    @relation(fields: [planId], references: [id])
+  visits        CareVisit[]
+
+  @@index([customerId])
+  @@index([status, endDate])
+}
+
+enum CareVisitStatus {
+  SCHEDULED
+  BOOKED
+  DONE
+  MISSED
+  CANCELLED
+}
+
+model CareVisit {
+  id               String          @id @default(cuid())
+  contractId       String
+  propertyId       String
+  seq              Int
+  dueDate          DateTime
+  status           CareVisitStatus @default(SCHEDULED)
+  serviceRequestId String?
+  doneAt           DateTime?
+  note             String          @default("")
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  contract         CareContract    @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, propertyId, seq])
+  @@index([status, dueDate])
+}
+
+/// منع تكرار التنبيهات الآلية: مفتاح لكل تنبيه أُرسل مرة واحدة
+model SentAlert {
+  key       String   @id
+  createdAt DateTime @default(now())
+}
+
+enum SendStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED // القناة غير مربوطة رسميًا
+}
+
+/// سجل إرسال الإشعارات عبر القنوات الخارجية مع إعادة المحاولة دون تكرار
+model NotificationDelivery {
+  id        String     @id @default(cuid())
+  /// مفتاح فريد يمنع إرسال الرسالة نفسها مرتين
+  key       String     @unique
+  channel   String
+  to        String
+  subject   String     @default("")
+  body      String
+  status    SendStatus @default(PENDING)
+  attempts  Int        @default(0)
+  lastError String?
+  marketing Boolean    @default(false)
+  sentAt    DateTime?
+  nextTryAt DateTime   @default(now())
+  createdAt DateTime   @default(now())
+
+  @@index([status, nextTryAt])
+  @@index([createdAt])
 }

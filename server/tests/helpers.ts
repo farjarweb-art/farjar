@@ -49,13 +49,14 @@ export async function createAdmin() {
 }
 
 /** عميل مسجّل الدخول (الحجز والطلبات متاحة للمسجّلين فقط) */
-export async function createCustomer(data: Partial<{ name: string; phone: string; email: string; password: string }> = {}) {
+export async function createCustomer(data: Partial<{ name: string; phone: string; email: string; password: string; emailOptIn: boolean }> = {}) {
   const agent = request.agent(app);
   const res = await agent.post('/api/v1/auth/register').send({
     name: data.name ?? 'عميل تجريبي',
     phone: data.phone ?? '0790000001',
     email: data.email ?? `c${(data.phone ?? '0790000001').replace(/\D/g, '')}@test.jo`,
     password: data.password ?? 'Customer@123',
+    ...(data.emailOptIn != null ? { emailOptIn: data.emailOptIn } : {}),
   });
   if (res.status !== 201) throw new Error(`customer register failed: ${JSON.stringify(res.body)}`);
   return agent;

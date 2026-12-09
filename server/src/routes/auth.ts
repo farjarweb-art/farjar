@@ -152,7 +152,7 @@ authRouter.post(
         email: z.string({ required_error: 'البريد الإلكتروني مطلوب', invalid_type_error: 'البريد الإلكتروني مطلوب' }).trim().min(1, 'البريد الإلكتروني مطلوب').pipe(emailField),
         password: passwordField,
         /** موافقة على استلام أخبار المنتجات والخدمات الجديدة بالبريد */
-        emailOptIn: z.boolean().default(true),
+        emailOptIn: z.boolean().default(false),
         /** رقم مرجع حجز/طلب سابق — مطلوب فقط إذا كان للرقم حجوزات سابقة كضيف */
         ref: z.string().trim().max(30).optional(),
       })

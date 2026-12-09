@@ -36,6 +36,14 @@ const P = {
   FieldVisit: () => import('./Field').then((m) => ({ default: m.FieldVisit })),
   InspectionQueue: () => import('./Field').then((m) => ({ default: m.InspectionQueue })),
   Security: () => import('./Security'),
+  Leads: () => import('./CRM'),
+  LeadDetail: () => import('./CRM').then((m) => ({ default: m.LeadDetail })),
+  CrmStats: () => import('./CRM').then((m) => ({ default: m.CrmStats })),
+  Campaigns: () => import('./CRM').then((m) => ({ default: m.Campaigns })),
+  Deliveries: () => import('./CRM').then((m) => ({ default: m.Deliveries })),
+  CareContracts: () => import('./Care'),
+  CarePlans: () => import('./Care').then((m) => ({ default: m.CarePlans })),
+  CareContractDetail: () => import('./Care').then((m) => ({ default: m.CareContractDetail })),
   AccountingOverview: () => import('./Accounting'),
   Invoices: () => import('./Accounting').then((m) => ({ default: m.Invoices })),
   InvoiceDetail: () => import('./Accounting').then((m) => ({ default: m.InvoiceDetail })),
@@ -124,6 +132,14 @@ const FieldListPage = lazy(P.FieldList);
 const FieldVisitPage = lazy(P.FieldVisit);
 const InspectionQueuePage = lazy(P.InspectionQueue);
 const SecurityPage = lazy(P.Security);
+const LeadsPage = lazy(P.Leads);
+const LeadDetailPage = lazy(P.LeadDetail);
+const CrmStatsPage = lazy(P.CrmStats);
+const CampaignsPage = lazy(P.Campaigns);
+const DeliveriesPage = lazy(P.Deliveries);
+const CareContractsPage = lazy(P.CareContracts);
+const CarePlansPage = lazy(P.CarePlans);
+const CareContractDetailPage = lazy(P.CareContractDetail);
 const AccountingOverviewPage = lazy(P.AccountingOverview);
 const InvoicesPage = lazy(P.Invoices);
 const InvoiceDetailPage = lazy(P.InvoiceDetail);
@@ -290,6 +306,14 @@ const ADMIN_PREFETCH: [RegExp, () => Promise<unknown>, boolean][] = [
   [/^\/admin\/inspection\/[^\/]+\/print\/?$/, P.InspectionPrint, false],
   [/^\/admin\/inspection\/[^\/]+\/?$/, P.InspectionReport, false],
   [/^\/admin\/security\/?$/, P.Security, false],
+  [/^\/admin\/crm\/?$/, P.Leads, false],
+  [/^\/admin\/crm\/leads\/[^\/]+\/?$/, P.LeadDetail, false],
+  [/^\/admin\/crm\/stats\/?$/, P.CrmStats, false],
+  [/^\/admin\/crm\/campaigns\/?$/, P.Campaigns, false],
+  [/^\/admin\/crm\/deliveries\/?$/, P.Deliveries, false],
+  [/^\/admin\/care\/?$/, P.CareContracts, false],
+  [/^\/admin\/care\/plans\/?$/, P.CarePlans, false],
+  [/^\/admin\/care\/contracts\/[^\/]+\/?$/, P.CareContractDetail, false],
   [/^\/admin\/accounting\/?$/, P.AccountingOverview, false],
   [/^\/admin\/accounting\/invoices\/?$/, P.Invoices, false],
   [/^\/admin\/accounting\/invoices\/[^\/]+\/?$/, P.InvoiceDetail, false],
@@ -364,6 +388,14 @@ export default function AdminApp() {
           <Route path="field/:id" element={s(<FieldVisitPage />)} />
           <Route path="inspection" element={s(<InspectionQueuePage />)} />
           <Route path="security" element={s(<SecurityPage />)} />
+          <Route path="crm" element={s(<LeadsPage />)} />
+          <Route path="crm/leads/:id" element={s(<LeadDetailPage />)} />
+          <Route path="crm/stats" element={s(<CrmStatsPage />)} />
+          <Route path="crm/campaigns" element={s(<CampaignsPage />)} />
+          <Route path="crm/deliveries" element={s(<DeliveriesPage />)} />
+          <Route path="care" element={s(<CareContractsPage />)} />
+          <Route path="care/plans" element={s(<CarePlansPage />)} />
+          <Route path="care/contracts/:id" element={s(<CareContractDetailPage />)} />
           <Route path="accounting" element={s(<AccountingOverviewPage />)} />
           <Route path="accounting/invoices" element={s(<InvoicesPage />)} />
           <Route path="accounting/invoices/:id" element={s(<InvoiceDetailPage />)} />

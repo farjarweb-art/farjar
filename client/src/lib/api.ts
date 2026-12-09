@@ -24,18 +24,27 @@ type Envelope<T> = { ok: boolean; data: T; error: null | { code: string; message
 
 async function request<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
-  let res: Response;
-  try {
-    res = await fetch(`${BASE}${path}`, {
-      method,
-      credentials: 'include',
-      headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
-      body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
-      ...init,
-    });
-  } catch {
-    throw new ApiError('تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.', 0, 'NETWORK');
+  // الخادم قد يكون في وضع السكون (الخطة المجانية) ويحتاج ثوانٍ ليستيقظ: نعيد المحاولة تلقائيًا
+  // للقراءة ولطلبات الدخول فقط (لا تُكرر عمليات الإنشاء والتعديل)
+  const retryable = method === 'GET' || path.startsWith('/auth/');
+  const waits = retryable ? [2500, 5000, 8000, 12000] : [];
+  let res: Response | null = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(`${BASE}${path}`, {
+        method,
+        credentials: 'include',
+        headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+        body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
+        ...init,
+      });
+      if (![502, 503, 504].includes(res.status) || attempt >= waits.length) break;
+    } catch {
+      if (attempt >= waits.length || init?.signal?.aborted) throw new ApiError('تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.', 0, 'NETWORK');
+    }
+    await new Promise((r) => setTimeout(r, waits[attempt]));
   }
+  if (!res) throw new ApiError('تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.', 0, 'NETWORK');
   let json: Envelope<T> | null = null;
   try {
     json = (await res.json()) as Envelope<T>;

@@ -77,7 +77,7 @@ customerPropertiesRouter.get(
     const p = await prisma.property.findUniqueOrThrow({
       where: { id: req.params.id },
       select: {
-        id: true, code: true, title: true, type: true, usage: true, city: true, area: true, address: true, lat: true, lng: true, sizeSqm: true, floors: true, ageYears: true, notes: true, lastVisitAt: true, createdAt: true,
+        id: true, code: true, title: true, type: true, usage: true, city: true, area: true, address: true, lat: true, lng: true, sizeSqm: true, floors: true, ageYears: true, notes: true, lastVisitAt: true, createdAt: true, qrToken: true,
         serviceRequests: {
           where: { deletedAt: null },
           orderBy: { scheduledAt: 'desc' },
@@ -95,7 +95,10 @@ customerPropertiesRouter.get(
       report: link.canViewReports && r.report?.published ? r.report : null,
       quotes: link.canApproveQuotes ? r.quotes : [],
     }));
-    ok(res, { ...p, serviceRequests: visits, relation: link.relation, relationLabel: RELATION_AR[link.relation], canBook: link.canBook, canViewReports: link.canViewReports, canApproveQuotes: link.canApproveQuotes });
+    // رمز QR للعقار يظهر للمالك ومدير العقار والممثل فقط (يعرضه للفني عند الزيارة)
+    const { qrToken, ...rest } = p;
+    const showQr = ['OWNER', 'MANAGER', 'REPRESENTATIVE'].includes(link.relation);
+    ok(res, { ...rest, qrToken: showQr ? qrToken : null, serviceRequests: visits, relation: link.relation, relationLabel: RELATION_AR[link.relation], canBook: link.canBook, canViewReports: link.canViewReports, canApproveQuotes: link.canApproveQuotes });
   }),
 );
 

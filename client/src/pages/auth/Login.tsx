@@ -25,7 +25,9 @@ export default function Login() {
   const idRef = useRef<HTMLInputElement>(null);
 
   if (loading) return <PageLoader />;
-  if (user) return <Navigate to={user.role === 'CUSTOMER' ? next : homeFor(user)} replace />;
+  // الموظف يعود لرابط QR أو صفحة إدارية إن جاء منها، وإلا لصفحته الرئيسية
+  const staffNext = (u: { role: string }) => (u.role !== 'CUSTOMER' && (next.startsWith('/q/') || next.startsWith('/admin')) ? next : null);
+  if (user) return <Navigate to={user.role === 'CUSTOMER' ? next : staffNext(user) ?? homeFor(user)} replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -40,7 +42,7 @@ export default function Login() {
     try {
       const me = await api.post<SessionUser>('/auth/login', { identifier: identifier.trim(), password, ...(needOtp ? { otp: otp.trim() } : {}) });
       setUser(me);
-      navigate(me.role === 'CUSTOMER' ? next : homeFor(me), { replace: true });
+      navigate(me.role === 'CUSTOMER' ? next : staffNext(me) ?? homeFor(me), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'MFA_REQUIRED') {
         setNeedOtp(true);

@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import QRCode from 'qrcode';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Button, ButtonLink, EmptyState, ErrorState, Icon, Input, Modal, Select, SkeletonRows, Tag, Textarea } from '../../components/ui';
 import { useToast } from '../../context/ToastContext';
@@ -144,6 +145,7 @@ type Detail = {
   notes: string;
   relation: string;
   relationLabel: string;
+  qrToken: string | null;
   canBook: boolean;
   canViewReports: boolean;
   canApproveQuotes: boolean;
@@ -188,6 +190,8 @@ export default function PropertyPage() {
           </ButtonLink>
         )}
       </div>
+
+      {p.qrToken && <PropertyQr token={p.qrToken} code={p.code} />}
 
       <section className="card mt-6 grid gap-x-6 gap-y-2 p-5 text-[15px] sm:grid-cols-2">
         {[
@@ -246,21 +250,50 @@ export function QrRedirect() {
   const { token = '' } = useParams();
   const { user, loading } = useAuth();
   const isStaff = Boolean(user && user.role !== 'CUSTOMER');
+  // الموظف بصلاحية العقارات يفتح ملف الإدارة، والفني يفتح ملف العقار الميداني (لزياراته المسندة فقط)
+  const fullAccess = Boolean(user && user.role !== 'CUSTOMER' && (user.role === 'ADMIN' || user.permissions.some((x) => x === 'properties.view' || x === 'properties.manage')));
   const q = useAsync(
-    () => (user ? api.get<{ id: string }>(isStaff ? `/admin/properties/by-qr/${token}` : `/account/properties/by-qr/${token}`) : Promise.resolve(null)),
+    () => (user ? api.get<{ id: string }>(!isStaff ? `/account/properties/by-qr/${token}` : fullAccess ? `/admin/properties/by-qr/${token}` : `/admin/field/by-qr/${token}`) : Promise.resolve(null)),
     [token, user?.id],
     `qr/${token}/${user?.id ?? ''}`,
   );
   if (loading) return <div className="container py-16"><SkeletonRows rows={2} /></div>;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(`/q/${token}`)}`} replace />;
-  if (q.data) return <Navigate to={isStaff ? `/admin/properties/${q.data.id}` : `/account/properties/${q.data.id}`} replace />;
+  if (q.data) return <Navigate to={!isStaff ? `/account/properties/${q.data.id}` : fullAccess ? `/admin/properties/${q.data.id}` : `/admin/field/properties/${q.data.id}`} replace />;
   if (q.error) {
     return (
       <div className="container max-w-lg py-16">
-        <EmptyState title="لا يمكن فتح هذا العقار" description="الرمز غير صالح أو تم تجديده، أو العقار غير مرتبط بحسابك." action={<ButtonLink to="/">الرئيسية</ButtonLink>} />
+        <EmptyState title="لا يمكن فتح هذا العقار" description={isStaff ? "الرمز غير صالح أو تم تجديده، أو لا توجد لك زيارة مسندة في هذا العقار." : "الرمز غير صالح أو تم تجديده، أو العقار غير مرتبط بحسابك."} action={<ButtonLink to="/">الرئيسية</ButtonLink>} />
       </div>
     );
   }
   return <div className="container py-16"><SkeletonRows rows={2} /></div>;
 }
 
+
+/** رمز QR للعقار: يعرضه العميل للفني عند الزيارة ليفتح ملف العقار وزيارته مباشرة */
+function PropertyQr({ token, code }: { token: string; code: string }) {
+  const [img, setImg] = useState('');
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    QRCode.toDataURL(`${window.location.origin}/q/${token}`, { margin: 1, width: 480, errorCorrectionLevel: 'M', color: { dark: '#333335', light: '#ffffff' } }).then(setImg).catch(() => setImg(''));
+  }, [token]);
+  if (!img) return null;
+  return (
+    <section className="card mt-6 flex flex-wrap items-center gap-4 p-5">
+      <button type="button" onClick={() => setOpen(true)} className="rounded-xl border border-line bg-white p-2" aria-label="تكبير رمز العقار">
+        <img src={img} alt={`رمز QR للعقار ${code}`} className="h-28 w-28" />
+      </button>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">رمز العقار</p>
+        <p className="text-sm text-muted">اعرضه على فني فرجار عند الزيارة ليفتح ملف عقارك وزيارتك مباشرة. لا يكشف بياناتك لأي شخص آخر — يعمل فقط لفريق فرجار المسند لزيارتك.</p>
+        <Button size="sm" variant="outline" className="mt-2" onClick={() => setOpen(true)}>عرض بحجم كبير</Button>
+      </div>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title={`رمز العقار ${code}`}>
+          <img src={img} alt={`رمز QR للعقار ${code}`} className="mx-auto w-full max-w-sm rounded-lg bg-white p-2" />
+        </Modal>
+      )}
+    </section>
+  );
+}

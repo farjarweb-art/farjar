@@ -31,6 +31,8 @@ export default function CustomerDetail() {
   const canDelete = hasPerm(admin, 'customers.manage');
   const canMerge = hasPerm(admin, 'records.merge');
   const [merging, setMerging] = useState(false);
+  const [staffing, setStaffing] = useState(false);
+  const canStaff = hasPerm(admin, 'users.manage');
   const c = q.data;
   useDocumentTitle(c?.name ?? 'عميل');
 
@@ -88,6 +90,11 @@ export default function CustomerDetail() {
           <ButtonA href={`https://wa.me/${c.phone}`} target="_blank" rel="noopener noreferrer" variant="whatsapp" size="sm">
             <Icon name="whatsapp" className="h-4 w-4" /> واتساب
           </ButtonA>
+          {canStaff && (
+            <Button variant="outline" size="sm" onClick={() => setStaffing(true)}>
+              <Icon name="plus" className="h-4 w-4" /> صلاحية موظف/فني
+            </Button>
+          )}
           {canMerge && (
             <Button variant="outline" size="sm" onClick={() => setMerging(true)}>
               دمج حساب مكرر
@@ -124,6 +131,7 @@ export default function CustomerDetail() {
         {c.vendor && <p className="mt-2 text-danger">هذا العميل مالك المتجر «{c.vendor.name}» — سيُعلَّق المتجر وتختفي منتجاته من السوق.</p>}
         <p className="mt-2 font-semibold text-danger">لا يمكن التراجع عن هذه العملية.</p>
       </ConfirmDialog>
+      {staffing && <StaffDialog name={c.name} phone={c.phone} onClose={() => setStaffing(false)} />}
       {merging && <MergeDialog keepId={c.id} keepName={c.name} onClose={() => setMerging(false)} onDone={q.reload} />}
       <CustomerProperties customerId={c.id} />
       <div className="mb-6 grid grid-cols-3 gap-3">
@@ -478,6 +486,64 @@ function MergeDialog({ keepId, keepName, onClose, onDone }: { keepId: string; ke
         <CustomerPicker label="الحساب المكرر" value={dup} onChange={setDup} />
         <Input label="سبب الدمج" value={reason} onChange={(e) => setReason(e.target.value)} error={m.fieldErrors.reason} />
       </div>
+    </Modal>
+  );
+}
+
+/**
+ * منح صاحب حساب العميل حساب موظف/فني منفصلًا للوحة التحكم (بنفس الاسم والهاتف).
+ * حساب العميل يبقى كما هو لحجوزاته — والموظف يدخل باسم المستخدم من صفحة دخول الإدارة.
+ */
+function StaffDialog({ name, phone, onClose }: { name: string; phone: string; onClose: () => void }) {
+  const m = useMutation();
+  const navigate = useNavigate();
+  const catalog = useAdminQuery(() => api.get<{ jobRoles: Record<string, { label: string; role: string; perms: string[] }> }>('/admin/users/permissions'), []);
+  const local = displayPhone(phone).replace(/\D/g, '');
+  const [v, setV] = useState({ jobRole: 'TECHNICIAN', username: `tech${local.slice(-6)}`, password: '' });
+  const [created, setCreated] = useState<{ username: string } | null>(null);
+  const roles = Object.entries(catalog.data?.jobRoles ?? {}).filter(([k]) => k !== 'OWNER');
+  const submit = async () => {
+    const preset = catalog.data?.jobRoles[v.jobRole];
+    const r = await m.run('s', () => api.post('/admin/users', { name, phone: displayPhone(phone), username: v.username.trim().toLowerCase(), password: v.password, role: preset?.role ?? 'STAFF', jobRole: v.jobRole, active: true }), 'أُنشئ حساب الموظف');
+    if (r) setCreated({ username: v.username.trim().toLowerCase() });
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`صلاحية موظف/فني — ${name}`}
+      footer={created ? (
+        <>
+          <Button variant="outline" onClick={onClose}>إغلاق</Button>
+          <Button onClick={() => navigate('/admin/users')}>المستخدمون والصلاحيات</Button>
+        </>
+      ) : (
+        <>
+          <Button variant="outline" onClick={onClose}>إلغاء</Button>
+          <Button loading={m.busy} onClick={submit}>منح الصلاحية</Button>
+        </>
+      )}
+    >
+      {created ? (
+        <div className="space-y-2 text-sm">
+          <p className="font-semibold text-success">تم إنشاء حساب الموظف.</p>
+          <p>يدخل من صفحة دخول الإدارة <span className="ltr">farjarcorp.online/admin/login</span> باسم المستخدم <b className="ltr">{created.username}</b> وكلمة المرور التي كتبتها.</p>
+          <p className="text-muted">إذا كان فنيًا: أسند له الزيارات من صفحة الحجز (خانة الفني) ليظهر له العملاء والعقارات.</p>
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          <p className="text-sm text-muted">يُنشأ له حساب دخول منفصل للوحة التحكم بنفس الاسم والهاتف. حساب العميل يبقى كما هو لحجوزاته.</p>
+          <label className="text-sm font-medium">الدور
+            <select className="input mt-1 h-12" value={v.jobRole} onChange={(e) => setV({ ...v, jobRole: e.target.value })}>
+              {roles.map(([k, j]) => <option key={k} value={k}>{j.label}</option>)}
+            </select>
+          </label>
+          {catalog.data?.jobRoles[v.jobRole] && <p className="text-xs text-muted">الصلاحيات: {catalog.data.jobRoles[v.jobRole].perms.length} صلاحية — يمكن تعديلها لاحقًا من «المستخدمون والصلاحيات».</p>}
+          <Input label="اسم المستخدم للدخول" dir="ltr" value={v.username} onChange={(e) => setV({ ...v, username: e.target.value })} error={m.fieldErrors.username} hint="حروف إنجليزية صغيرة وأرقام، يبدأ بحرف" />
+          <Input label="كلمة مرور مؤقتة" type="text" dir="ltr" value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} error={m.fieldErrors.password} hint="8 أحرف على الأقل — أعطها للموظف ليغيّرها" />
+          {m.error && !Object.keys(m.fieldErrors).length && <p className="text-sm text-danger">{m.error}</p>}
+        </div>
+      )}
     </Modal>
   );
 }

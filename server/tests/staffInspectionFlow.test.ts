@@ -186,6 +186,22 @@ describe('2-3) تعبئة الفحص وإرساله ومراجعته واعتم�
   });
 });
 
+describe('QR العقار: العميل يعرضه والفني يمسحه', () => {
+  it('المالك يرى رمز عقاره، والفني يفتح العقار المسند فقط، والإدارة تفتح أي عقار', async () => {
+    const mine = (await customer.get(`/api/v1/account/properties/${propertyId}`)).body.data;
+    expect(mine.qrToken).toBeTruthy();
+    const other = await prisma.property.findUniqueOrThrow({ where: { id: otherPropertyId } });
+    const ok = await tech.get(`/api/v1/admin/field/by-qr/${mine.qrToken}`);
+    expect(ok.status).toBe(200);
+    expect(ok.body.data.id).toBe(propertyId);
+    expect((await tech.get(`/api/v1/admin/field/by-qr/${other.qrToken}`)).status).toBe(404);
+    expect((await tech.get(`/api/v1/admin/properties/by-qr/${mine.qrToken}`)).status).toBe(403);
+    expect((await tech.get('/api/v1/admin/field/by-qr/not-a-token')).status).toBe(404);
+    expect((await admin.get(`/api/v1/admin/properties/by-qr/${other.qrToken}`)).body.data.id).toBe(otherPropertyId);
+    expect(await prisma.propertyAccessLog.count({ where: { propertyId, via: 'qr', actorId: techUserId } })).toBe(1);
+  });
+});
+
 describe('4) حذف الحساب وإعادة التسجيل بنفس الرقم', () => {
   it('حذف عميل له حجز وعقار وتقرير معتمد ينجح ويحرر الرقم، والحساب الجديد مستقل ولا يرث شيئًا', async () => {
     const old = request.agent(app);

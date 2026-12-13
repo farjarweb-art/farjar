@@ -187,3 +187,16 @@ fieldRouter.get(
     ok(res, { ...p, visits: visits.map((v) => ({ ...v, statusLabel: SR_STATUS_AR[v.status] })) });
   }),
 );
+
+/** مسح QR العقار من الفني: يفتح ملف العقار فقط إن كان له زيارة مسندة فيه */
+fieldRouter.get(
+  '/by-qr/:token',
+  asyncHandler(async (req, res) => {
+    const techId = await techScope(req);
+    const p = await prisma.property.findUnique({ where: { qrToken: req.params.token }, select: { id: true } });
+    if (!p) throw notFound('الرمز غير صالح أو تم تجديده');
+    if (techId && !(await prisma.serviceRequest.count({ where: { ...assignedWhere(techId), propertyId: p.id } }))) throw notFound('لا توجد لك زيارة مسندة في هذا العقار');
+    await prisma.propertyAccessLog.create({ data: { propertyId: p.id, via: 'qr', actorType: 'admin', actorId: req.auth!.sub } });
+    ok(res, { id: p.id });
+  }),
+);

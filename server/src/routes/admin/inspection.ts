@@ -194,20 +194,35 @@ inspectionRouter.put(
 inspectionRouter.get(
   '/reports',
   asyncHandler(async (req, res) => {
-    const { status, requestId } = z.object({ status: z.string().max(30).optional(), requestId: z.string().max(40).optional() }).parse(req.query);
+    const { status, requestId, mine } = z.object({ status: z.string().max(30).optional(), requestId: z.string().max(40).optional(), mine: z.enum(['true']).optional() }).parse(req.query);
     if (requestId) await assertVisitAccess(req, requestId);
-    else need(req, 'reports.review', 'reports.approve', 'visits.all', 'services.requests');
+    else if (!mine) need(req, 'reports.review', 'reports.approve', 'visits.all', 'services.requests');
+    // «تقاريري»: ما أعدّه الموظف أو ما يخص زياراته المسندة إليه
+    const tech = mine ? await prisma.technician.findUnique({ where: { userId: req.auth!.sub }, select: { id: true } }) : null;
     const rows = await prisma.inspectionReport.findMany({
-      where: { ...(requestId ? { requestId } : {}), ...(status ? { status: status as never } : { status: { not: 'SUPERSEDED' } }) },
-      orderBy: { updatedAt: 'desc' },
-      take: 100,
+      where: {
+        ...(requestId ? { requestId } : {}),
+        ...(mine ? { OR: [{ preparedById: req.auth!.sub }, ...(tech ? [{ request: { technicianId: tech.id } }] : [])] } : {}),
+        ...(status ? { status: { in: status.split(',') as never[] } } : { status: { not: 'SUPERSEDED' } }),
+      },
+      orderBy: [{ submittedAt: { sort: 'desc', nulls: 'last' } }, { updatedAt: 'desc' }],
+      take: 200,
       select: {
         id: true, number: true, version: true, status: true, score: true, completion: true, hasCritical: true, grade: true, updatedAt: true, approvedAt: true,
+        submittedAt: true, preparedById: true, approvedById: true, reviewNote: true,
         template: { select: { name: true } },
-        request: { select: { id: true, number: true, name: true, property: { select: { code: true, title: true } }, technician: { select: { name: true } } } },
+        request: { select: { id: true, number: true, name: true, customerId: true, customer: { select: { name: true } }, property: { select: { id: true, code: true, title: true, area: true } }, technician: { select: { name: true } } } },
       },
     });
-    ok(res, rows.map((r) => ({ ...r, score: r.score === null ? null : Number(r.score), completion: r.completion === null ? null : Number(r.completion) })));
+    const names = await userNames(rows.flatMap((r) => [r.preparedById, r.approvedById]));
+    ok(res, rows.map((r) => ({
+      ...r,
+      score: r.score === null ? null : Number(r.score),
+      completion: r.completion === null ? null : Number(r.completion),
+      preparedByName: (r.preparedById && names[r.preparedById]) || r.request.technician?.name || null,
+      approvedByName: (r.approvedById && names[r.approvedById]) || null,
+      customerName: r.request.customer?.name ?? r.request.name,
+    })));
   }),
 );
 
@@ -401,11 +416,11 @@ inspectionRouter.post(
     if (!EDITABLE.includes(r.status as (typeof EDITABLE)[number])) throw conflict('التقرير ليس مسودة');
     validateForSubmit(r);
     await prisma.$transaction(async (tx) => {
-      await tx.inspectionReport.update({ where: { id: r.id }, data: { status: 'IN_REVIEW', rev: { increment: 1 } } });
+      await tx.inspectionReport.update({ where: { id: r.id }, data: { status: 'IN_REVIEW', submittedAt: new Date(), submittedById: req.auth!.sub, rev: { increment: 1 } } });
       const sr = await tx.serviceRequest.findUniqueOrThrow({ where: { id: r.requestId } });
       await advanceStatus(tx, sr, 'REPORT_IN_REVIEW', { id: req.auth!.sub, name: req.auth!.name });
     });
-    const reviewers = await prisma.user.findMany({ where: { active: true, deletedAt: null, OR: [{ role: 'ADMIN' }, { permissions: { has: 'reports.review' } }] }, select: { id: true } });
+    const reviewers = await prisma.user.findMany({ where: { active: true, deletedAt: null, OR: [{ role: 'ADMIN' }, { permissions: { has: 'reports.review' } }, { permissions: { has: 'reports.approve' } }] }, select: { id: true } });
     await notify(prisma, reviewers.filter((u) => u.id !== req.auth!.sub).map((u) => ({ type: 'USER' as const, userId: u.id })), {
       title: `تقرير بانتظار المراجعة — ${r.number}`,
       body: `زيارة #${r.request.number} — ${r.request.name}`,
@@ -420,7 +435,7 @@ inspectionRouter.post(
 inspectionRouter.post(
   '/reports/:id/review',
   asyncHandler(async (req, res) => {
-    need(req, 'reports.review');
+    need(req, 'reports.review', 'reports.approve');
     const { decision, note } = z.object({ decision: z.enum(['approve', 'changes']), note: z.string().trim().max(2000).default('') }).parse(req.body);
     const r = await loadReport(req.params.id);
     if (r.status !== 'IN_REVIEW') throw conflict('التقرير ليس بانتظار المراجعة');
@@ -449,7 +464,9 @@ inspectionRouter.post(
     need(req, 'reports.approve');
     const { exceptionNote } = z.object({ exceptionNote: z.string().trim().max(1000).optional() }).parse(req.body);
     const r = await loadReport(req.params.id);
-    if (r.status !== 'TECH_APPROVED') throw conflict('يجب أن يعتمده المشرف فنيًا أولًا');
+    // الإدارة تعتمد مباشرة من «بانتظار المراجعة»، أو بعد الاعتماد الفني للمشرف
+    if (r.status !== 'TECH_APPROVED' && r.status !== 'IN_REVIEW') throw conflict('التقرير ليس بانتظار الاعتماد — يجب أن يرسله الفني للمراجعة أولًا');
+    const direct = r.status === 'IN_REVIEW';
     if ((await independentReview()) && r.preparedById === req.auth!.sub) throw forbidden('سياسة الشركة: لا يعتمد الفني تقريره النهائي بنفسه');
     const snap = r.snapshot as unknown as Snapshot;
     const auto = computeScore(snap, r.results);
@@ -460,10 +477,11 @@ inspectionRouter.post(
     const token = randomBytes(18).toString('base64url');
     await prisma.$transaction(async (tx) => {
       if (r.previousId) await tx.inspectionReport.update({ where: { id: r.previousId }, data: { status: 'SUPERSEDED' } });
-      await tx.inspectionReport.update({
-        where: { id: r.id },
-        data: { status: 'APPROVED', approvedById: req.auth!.sub, approvedAt: new Date(), verifyToken: token, exceptionNote: essentialNi.length ? exceptionNote : null, rev: { increment: 1 } },
+      const done = await tx.inspectionReport.updateMany({
+        where: { id: r.id, status: r.status },
+        data: { status: 'APPROVED', approvedById: req.auth!.sub, approvedAt: new Date(), ...(direct ? { reviewedById: req.auth!.sub, reviewedAt: new Date() } : {}), verifyToken: token, exceptionNote: essentialNi.length ? exceptionNote : null, rev: { increment: 1 } },
       });
+      if (!done.count) throw conflict('تغيرت حالة التقرير — حدّث الصفحة');
       const sr = await tx.serviceRequest.findUniqueOrThrow({ where: { id: r.requestId } });
       await advanceStatus(tx, sr, 'REPORT_SENT', { id: req.auth!.sub, name: req.auth!.name }, `اعتماد التقرير ${r.number} (إصدار ${r.version})`);
       await logEvent(tx, r.requestId, { kind: 'report', note: `اعتُمد التقرير الفني ${r.number} — الإصدار ${r.version}`, actorId: req.auth!.sub, actorName: req.auth!.name });
@@ -474,6 +492,9 @@ inspectionRouter.post(
       link: `/account/services/${r.requestId}`,
       whatsapp: true,
     });
+    if (r.preparedById && r.preparedById !== req.auth!.sub) {
+      await notify(prisma, [{ type: 'USER', userId: r.preparedById }], { title: `اعتُمد تقريرك — ${r.number}`, body: `زيارة #${r.request.number} — ${r.request.name}`, link: `/admin/inspection/${r.id}` });
+    }
     await audit({ actorType: 'admin', actorId: req.auth!.sub, action: 'approve', entity: 'inspection_report', entityId: r.id, reason: exceptionNote ?? null, after: { version: r.version, score: auto.score, grade: auto.grade } });
     ok(res, { status: 'APPROVED', verifyToken: token });
   }),

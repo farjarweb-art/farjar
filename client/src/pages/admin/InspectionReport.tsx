@@ -103,6 +103,7 @@ export default function InspectionReportPage() {
   const [sync, setSync] = useState<Sync>('saved');
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [localBackup, setLocalBackup] = useState<Draft | null>(null);
+  const [showMissing, setShowMissing] = useState(false);
   const dirty = useRef(false);
   const timer = useRef<number>();
 
@@ -200,7 +201,7 @@ export default function InspectionReportPage() {
           <Tag tone="dark"><span className="ltr">{r.number}</span></Tag>
           <Tag>إصدار {r.version}</Tag>
           <Tag tone={reportTone(r.status)}>{REPORT_STATUS_LABEL[r.status]}</Tag>
-          {r.request.property && <Link className="text-sm text-muted hover:underline" to={`/admin/properties/${r.request.property.id}`}>{r.request.property.code}</Link>}
+          {r.request.property && <Link className="text-sm text-muted hover:underline" to={hasPerm(admin, 'properties.view', 'properties.manage') ? `/admin/properties/${r.request.property.id}` : `/admin/field/properties/${r.request.property.id}`}>{r.request.property.code} — {r.request.property.title}</Link>}
         </>
       }
       actions={
@@ -223,7 +224,12 @@ export default function InspectionReportPage() {
               </Button>
             </span>
           )}
-          {(sync === 'pending' || sync === 'error' || sync === 'offline') && <Button size="sm" variant="outline" onClick={() => save(draft, rev)}>احفظ الآن</Button>}
+          <span className="flex flex-wrap gap-2">
+            {(sync === 'pending' || sync === 'error' || sync === 'offline') && <Button size="sm" variant="outline" onClick={() => save(draft, rev)}>احفظ الآن</Button>}
+            <Button size="sm" className="lg:hidden" onClick={() => document.getElementById('report-workflow')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+              {live.completion}% · إلى الإرسال ↓
+            </Button>
+          </span>
         </div>
       )}
       {localBackup && editable && (
@@ -262,7 +268,7 @@ export default function InspectionReportPage() {
                     const res = draft.results.find((x) => x.itemId === it.id)!;
                     const needsReason = res.score === 'NA' || res.score === 'NI';
                     return (
-                      <li key={it.id} className="space-y-2 px-4 py-3">
+                      <li key={it.id} id={`item-${it.id}`} className={cx('scroll-mt-32 space-y-2 px-4 py-3', showMissing && !res.score && 'bg-danger/5 ring-1 ring-inset ring-danger/40')}>
                         <p className="font-medium">
                           {it.name} {it.essential && <span className="text-xs text-danger">• أساسي</span>}
                         </p>
@@ -277,7 +283,7 @@ export default function InspectionReportPage() {
                               title={o.hint}
                               onClick={() => setResult(it.id, { score: res.score === o.v ? null : o.v })}
                               className={cx(
-                                'h-10 min-w-[2.75rem] rounded-lg border px-2 text-sm font-bold transition-colors disabled:cursor-default',
+                                'h-11 min-w-[3rem] touch-manipulation rounded-lg border px-2.5 text-base font-bold transition-colors disabled:cursor-default',
                                 res.score === o.v
                                   ? o.v === '0' || o.v === '1'
                                     ? 'border-danger bg-danger text-white'
@@ -361,7 +367,19 @@ export default function InspectionReportPage() {
             </div>
           </Panel>
 
-          <Workflow r={r} canFill={canFill} canReview={canReview} canApprove={canApprove} selfId={admin?.id} flush={async () => { if (dirty.current) await save(draft, rev); }} onDone={q.reload} />
+          <div id="report-workflow" className="scroll-mt-32" />
+          <Workflow
+            r={r}
+            canFill={canFill}
+            canReview={canReview}
+            canApprove={canApprove}
+            selfId={admin?.id}
+            missing={r.snapshot.sections.flatMap((sec) => sec.items.filter((it) => !draft.results.find((x) => x.itemId === it.id)?.score).map((it) => ({ id: it.id, name: it.name })))}
+            noReason={draft.results.filter((x) => (x.score === 'NA' || x.score === 'NI') && x.reason.trim().length < 3).map((x) => x.itemId)}
+            onShowMissing={() => setShowMissing(true)}
+            flush={async () => { if (dirty.current) await save(draft, rev); }}
+            onDone={q.reload}
+          />
 
           {r.versions && r.versions.length > 1 && (
             <Panel title="الإصدارات">
@@ -521,7 +539,9 @@ function IssuesPanel({ rows, editable, sections, onChange }: { rows: Issue[]; ed
   );
 }
 
-function Workflow({ r, canFill, canReview, canApprove, selfId, flush, onDone }: { r: InspectionReport; canFill: boolean; canReview: boolean; canApprove: boolean; selfId?: string; flush: () => Promise<void>; onDone: () => void }) {
+function Workflow({
+  r, canFill, canReview, canApprove, selfId, missing, noReason, onShowMissing, flush, onDone,
+}: { r: InspectionReport; canFill: boolean; canReview: boolean; canApprove: boolean; selfId?: string; missing: { id: string; name: string }[]; noReason: string[]; onShowMissing: () => void; flush: () => Promise<void>; onDone: () => void }) {
   const m = useMutation();
   const navigate = useNavigate();
   const [note, setNote] = useState('');
@@ -531,27 +551,68 @@ function Workflow({ r, canFill, canReview, canApprove, selfId, flush, onDone }: 
   const act = async (key: string, fn: () => Promise<unknown>, msg: string) => {
     if (await m.run(key, fn, msg)) onDone();
   };
+  const jump = (id: string) => document.getElementById(`item-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const submit = async () => {
+    if (missing.length || noReason.length) {
+      onShowMissing();
+      jump(missing[0]?.id ?? noReason[0]);
+      return;
+    }
+    await flush();
+    await act('submit', () => api.post(`/admin/inspection/reports/${r.id}/submit`), 'أُرسل الفحص للإدارة للمراجعة');
+  };
+  const editableByMe = canFill && (r.status === 'DRAFT' || r.status === 'CHANGES_REQUESTED');
+  const reviewable = r.status === 'IN_REVIEW' && (canReview || canApprove);
   return (
-    <Panel title="دورة الاعتماد">
+    <Panel title="الإرسال والمراجعة والاعتماد">
       <div className="space-y-3 text-sm">
+        <ol className="flex items-center gap-1 text-xs" aria-label="مراحل التقرير">
+          {(['مسودة', 'بانتظار مراجعة الإدارة', 'معتمد'] as const).map((l, i) => {
+            const stage = r.status === 'APPROVED' || r.status === 'SUPERSEDED' ? 2 : r.status === 'IN_REVIEW' || r.status === 'TECH_APPROVED' ? 1 : 0;
+            return <li key={l} className={cx('flex-1 rounded-md px-2 py-1.5 text-center', i < stage ? 'bg-success/15 text-success' : i === stage ? 'bg-primary font-bold text-primary-fg' : 'bg-subtle text-muted')}>{l}</li>;
+          })}
+        </ol>
         <dl className="space-y-1">
-          <div className="flex justify-between"><dt className="text-muted">أعدّه</dt><dd>{r.preparedBy ?? '—'}</dd></div>
-          <div className="flex justify-between"><dt className="text-muted">راجعه</dt><dd>{r.reviewedBy ?? '—'}</dd></div>
-          <div className="flex justify-between"><dt className="text-muted">اعتمده</dt><dd>{r.approvedBy ?? '—'}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">الفني</dt><dd>{r.preparedBy ?? '—'}</dd></div>
+          {r.submittedAt && <div className="flex justify-between gap-2"><dt className="text-muted">أُرسل للإدارة</dt><dd>{formatDate(r.submittedAt, true)}</dd></div>}
+          <div className="flex justify-between gap-2"><dt className="text-muted">راجعه</dt><dd>{r.reviewedBy ?? '—'}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-muted">اعتمده</dt><dd>{r.approvedBy ? `${r.approvedBy}${r.approvedAt ? ` · ${formatDate(r.approvedAt, true)}` : ''}` : '—'}</dd></div>
         </dl>
-        {canFill && (r.status === 'DRAFT' || r.status === 'CHANGES_REQUESTED') && (
-          <Button block loading={m.pending === 'submit'} onClick={async () => { await flush(); await act('submit', () => api.post(`/admin/inspection/reports/${r.id}/submit`), 'أُرسل للمراجعة'); }}>
-            إرسال للمشرف للمراجعة
-          </Button>
-        )}
-        {canReview && r.status === 'IN_REVIEW' && (
+        {editableByMe && (
           <div className="space-y-2">
-            {own && <p className="text-xs text-warn">أنت معدّ هذا التقرير — سياسة الشركة قد تمنع مراجعته بنفسك.</p>}
-            <Textarea label="ملاحظة المراجعة" rows={2} value={note} onChange={(e) => setNote(e.target.value)} error={m.fieldErrors.note} />
-            <div className="flex gap-2">
-              <Button className="flex-1" loading={m.pending === 'ok'} onClick={() => act('ok', () => api.post(`/admin/inspection/reports/${r.id}/review`, { decision: 'approve', note }), 'اعتُمد فنيًا')}>اعتماد فني</Button>
-              <Button className="flex-1" variant="outline" loading={m.pending === 'ch'} onClick={() => act('ch', () => api.post(`/admin/inspection/reports/${r.id}/review`, { decision: 'changes', note }), 'أُعيد للتعديل')}>إعادة للتعديل</Button>
-            </div>
+            {(missing.length > 0 || noReason.length > 0) && (
+              <div className="rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs">
+                <p className="font-semibold">قبل الإرسال: {missing.length > 0 && `${missing.length} بند بدون تقييم`}{missing.length > 0 && noReason.length > 0 && ' · '}{noReason.length > 0 && `${noReason.length} بند N/A أو NI بدون سبب`}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {missing.slice(0, 5).map((x) => <li key={x.id}><button type="button" className="min-h-[32px] text-start underline" onClick={() => { onShowMissing(); jump(x.id); }}>{x.name}</button></li>)}
+                  {missing.length > 5 && <li className="text-muted">و{missing.length - 5} بنود أخرى</li>}
+                </ul>
+              </div>
+            )}
+            <Button block size="lg" loading={m.pending === 'submit'} onClick={submit}>
+              إرسال الفحص للإدارة
+            </Button>
+            <p className="text-xs text-muted">بعد الإرسال لا يمكن التعديل إلا إذا أعادته الإدارة لك.</p>
+          </div>
+        )}
+        {r.status === 'IN_REVIEW' && !reviewable && <p className="rounded-lg bg-brand-100 p-2 text-brand-900 dark:bg-brand-500/15 dark:text-brand-100">أُرسل الفحص — بانتظار مراجعة الإدارة.</p>}
+        {r.status === 'APPROVED' && <p className="rounded-lg bg-success/15 p-2 text-success">اعتُمد التقرير{r.approvedBy ? ` من ${r.approvedBy}` : ''} وأصبح متاحًا للعميل.</p>}
+        {reviewable && (
+          <div className="space-y-2">
+            {own && <p className="text-xs text-warn">أنت معدّ هذا التقرير — لا يمكنك مراجعته أو اعتماده بنفسك.</p>}
+            {r.auto.notInspected.some((x) => x.essential) && canApprove && (
+              <Textarea label="استثناء موثق لبنود أساسية لم تُفحص" rows={2} value={exception} onChange={(e) => setException(e.target.value)} error={m.fieldErrors.exceptionNote} />
+            )}
+            {canApprove && (
+              <Button block size="lg" loading={m.pending === 'ap'} onClick={() => act('ap', () => api.post(`/admin/inspection/reports/${r.id}/approve`, { exceptionNote: exception || undefined }), 'اعتُمد الفحص وأُرسل للعميل')}>
+                اعتماد الفحص
+              </Button>
+            )}
+            {canReview && !canApprove && (
+              <Button block loading={m.pending === 'ok'} onClick={() => act('ok', () => api.post(`/admin/inspection/reports/${r.id}/review`, { decision: 'approve', note }), 'اعتُمد فنيًا — بانتظار الاعتماد النهائي')}>اعتماد فني</Button>
+            )}
+            <Textarea label="ملاحظة للفني (مطلوبة عند الإعادة)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} error={m.fieldErrors.note} />
+            <Button block variant="outline" loading={m.pending === 'ch'} onClick={() => act('ch', () => api.post(`/admin/inspection/reports/${r.id}/review`, { decision: 'changes', note }), 'أُعيد الفحص للفني للتعديل')}>إعادة للفني للتعديل</Button>
           </div>
         )}
         {canApprove && r.status === 'TECH_APPROVED' && (
@@ -559,13 +620,13 @@ function Workflow({ r, canFill, canReview, canApprove, selfId, flush, onDone }: 
             {r.auto.notInspected.some((x) => x.essential) && (
               <Textarea label="استثناء موثق لبنود أساسية لم تُفحص" rows={2} value={exception} onChange={(e) => setException(e.target.value)} error={m.fieldErrors.exceptionNote} />
             )}
-            <Button block loading={m.pending === 'ap'} onClick={() => act('ap', () => api.post(`/admin/inspection/reports/${r.id}/approve`, { exceptionNote: exception || undefined }), 'اعتُمد التقرير وأُرسل للعميل')}>
+            <Button block size="lg" loading={m.pending === 'ap'} onClick={() => act('ap', () => api.post(`/admin/inspection/reports/${r.id}/approve`, { exceptionNote: exception || undefined }), 'اعتُمد الفحص وأُرسل للعميل')}>
               الاعتماد النهائي وإرسال للعميل
             </Button>
           </div>
         )}
         {r.status === 'APPROVED' && (canFill || canReview || canApprove) && (
-          <Button block variant="outline" onClick={() => setRevise(true)}>إنشاء إصدار جديد (تعديل)</Button>
+          <Button block variant="outline" onClick={() => setRevise(true)}>تعديل (إصدار جديد يحتاج اعتمادًا)</Button>
         )}
         {r.exceptionNote && <p className="rounded-lg bg-subtle p-2 text-xs">استثناء: {r.exceptionNote}</p>}
       </div>

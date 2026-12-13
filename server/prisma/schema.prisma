@@ -2714,6 +2714,9 @@ model InspectionReport {
   /// استثناء موثق لاعتماد تقرير فيه بنود أساسية غير مفحوصة
   exceptionNote   String?
   preparedById    String?
+  /// وقت ومن أرسل التقرير لمراجعة الإدارة (آخر إرسال)
+  submittedAt     DateTime?
+  submittedById   String?
   reviewedById    String?
   reviewedAt      DateTime?
   reviewNote      String?

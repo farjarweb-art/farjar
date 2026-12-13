@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { audit } from '../../lib/audit';
 import { asyncHandler, badRequest, conflict, forbidden, notFound, ok } from '../../lib/http';
@@ -136,7 +136,7 @@ customersRouter.delete(
     });
     if (!c) throw notFound('العميل غير موجود');
     const records = Object.values(c._count).reduce((a, b) => a + b, 0);
-    const mode = await prisma.$transaction(async (tx) => {
+    const cleanup = async (tx: Prisma.TransactionClient) => {
       await tx.notification.deleteMany({ where: { recipientType: 'CUSTOMER', recipientId: c.id } });
       await tx.emailOtp.deleteMany({ where: { subjectType: 'customer', subjectId: c.id } });
       await tx.loginLock.deleteMany({ where: { key: { in: [c.phone, c.email ?? ''].filter(Boolean) } } });
@@ -145,11 +145,14 @@ customersRouter.delete(
       if (c.vendor) {
         await tx.vendor.update({ where: { id: c.vendor.id }, data: { customerId: null, active: false, status: 'SUSPENDED', rejectionReason: 'حُذف حساب مالك المتجر' } });
       }
-      if (records === 0) {
-        await tx.customer.delete({ where: { id: c.id } });
-        return 'deleted' as const;
-      }
-      await tx.customer.update({
+    };
+    /**
+     * إخفاء الهوية: يحرر الرقم والبريد للتسجيل من جديد، ويبقي الحجوزات والتقارير والفواتير
+     * مرتبطة بـ«عميل محذوف». الحذف الكامل يُجرّب فقط إن لم يكن للحساب أي سجل في أي جدول —
+     * أي ارتباط (حجز، عقار، طلب زيارة، فاتورة، عميل محتمل…) يمنعه قاعدة البيانات فنُخفي الهوية بدلًا منه.
+     */
+    const anonymize = (tx: Prisma.TransactionClient) =>
+      tx.customer.update({
         where: { id: c.id },
         data: {
           name: 'عميل محذوف',
@@ -167,8 +170,26 @@ customersRouter.delete(
           deletedAt: new Date(),
         },
       });
-      return 'anonymized' as const;
-    });
+    let mode: 'deleted' | 'anonymized' = 'anonymized';
+    if (records === 0) {
+      try {
+        await prisma.$transaction(async (tx) => {
+          await cleanup(tx);
+          await tx.customer.delete({ where: { id: c.id } });
+        });
+        mode = 'deleted';
+      } catch (e) {
+        if (!(e instanceof Prisma.PrismaClientKnownRequestError && (e.code === 'P2003' || e.code === 'P2014'))) throw e;
+      }
+    }
+    if (mode === 'anonymized') {
+      await prisma.$transaction(async (tx) => {
+        await cleanup(tx);
+        // لا يبقى المحذوف جهة اتصال لها صلاحية على العقارات
+        await tx.propertyContact.updateMany({ where: { customerId: c.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        await anonymize(tx);
+      });
+    }
     await audit({
       actorId: req.auth!.sub,
       actorType: 'admin',

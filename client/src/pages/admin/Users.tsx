@@ -111,7 +111,7 @@ export default function Users() {
   const list = useAdminQuery(() => api.get<Paged<UserRow>>('/admin/users', { ...f.values, page: f.page, pageSize: 50 }), [JSON.stringify(f.values), f.page], { keep: true });
   const catalog = useAdminQuery(() => api.get<Catalog>('/admin/users/permissions'), []);
   const m = useMutation();
-  const [edit, setEdit] = useState<UserRow | 'new' | null>(null);
+  const [edit, setEdit] = useState<UserRow | 'new' | 'tech' | null>(null);
   const [remove, setRemove] = useState<UserRow | null>(null);
   const [activity, setActivity] = useState<UserRow | null>(null);
 
@@ -161,6 +161,11 @@ export default function Users() {
           <Button size="sm" variant="ghost" onClick={() => setEdit(u)}>
             تعديل
           </Button>
+          {u.id !== admin?.id && u.role !== 'ADMIN' && u.jobRole !== 'TECHNICIAN' && (
+            <Button size="sm" variant="ghost" loading={m.pending === `t-${u.id}`} onClick={async () => { if (window.confirm(`منح ${u.name} دور «فني / مفتش» بصلاحيات تعبئة الفحوص؟ ستُستبدل صلاحياته الحالية بصلاحيات الفني.`) && (await m.run(`t-${u.id}`, () => api.patch(`/admin/users/${u.id}`, { jobRole: 'TECHNICIAN', role: 'STAFF' }), 'أصبح الحساب فنيًا ويمكن إسناد الزيارات له'))) list.reload(); }}>
+              تعيين كفني
+            </Button>
+          )}
           {u.id !== admin?.id && (
             <>
               <Button size="sm" variant="ghost" loading={m.pending === `a-${u.id}`} onClick={() => toggleActive(u)}>
@@ -179,11 +184,16 @@ export default function Users() {
   return (
     <AdminPage
       title="المستخدمون والصلاحيات"
-      description="حسابات الإدارة ومديري التوصيل وموظفي التوصيل، وصلاحيات كل حساب."
+      description="حسابات الموظفين وأدوارهم وصلاحياتهم. الفني يعبّئ الفحوص لزياراته المسندة فقط ويرسلها للإدارة، ولا يعتمدها بنفسه."
       actions={
-        <Button size="sm" onClick={() => setEdit('new')}>
-          <Icon name="plus" className="h-4 w-4" /> مستخدم جديد
-        </Button>
+        <>
+          <Button size="sm" variant="outline" onClick={() => setEdit('new')}>
+            <Icon name="plus" className="h-4 w-4" /> مستخدم جديد
+          </Button>
+          <Button size="sm" onClick={() => setEdit('tech')}>
+            <Icon name="plus" className="h-4 w-4" /> إضافة موظف/فني
+          </Button>
+        </>
       }
     >
       <FilterBar onClear={f.clear} active={f.active}>
@@ -215,7 +225,7 @@ export default function Users() {
         onPage={f.setPage}
         empty={{ title: 'لا يوجد مستخدمون مطابقون' }}
       />
-      {edit && catalog.data && <UserForm value={edit === 'new' ? null : edit} catalog={catalog.data} self={edit !== 'new' && edit.id === admin?.id} onClose={() => setEdit(null)} onSaved={list.reload} />}
+      {edit && catalog.data && <UserForm value={edit === 'new' || edit === 'tech' ? null : edit} preset={edit === 'tech' ? 'TECHNICIAN' : undefined} catalog={catalog.data} self={edit !== 'new' && edit !== 'tech' && edit.id === admin?.id} onClose={() => setEdit(null)} onSaved={list.reload} />}
       {activity && <ActivityDialog user={activity} onClose={() => setActivity(null)} />}
       <ConfirmDialog
         open={Boolean(remove)}
@@ -237,18 +247,20 @@ export default function Users() {
   );
 }
 
-function UserForm({ value, catalog, self, onClose, onSaved }: { value: UserRow | null; catalog: Catalog; self: boolean; onClose: () => void; onSaved: () => void }) {
+function UserForm({ value, preset, catalog, self, onClose, onSaved }: { value: UserRow | null; preset?: string; catalog: Catalog; self: boolean; onClose: () => void; onSaved: () => void }) {
   const m = useMutation();
   const [name, setName] = useState(value?.name ?? '');
   const [username, setUsername] = useState(value?.username ?? '');
   const [phone, setPhone] = useState(value?.phone ?? '');
   const [email, setEmail] = useState(value?.email ?? '');
-  const [role, setRole] = useState<StaffRole>(value?.role ?? 'DRIVER');
-  const [perms, setPerms] = useState<string[]>(value?.permissions ?? catalog.roles.DRIVER.defaults);
+  // حساب جديد يبدأ بأقل الصلاحيات (فني) ويمكن تغيير الدور من القائمة
+  const initialJob = value ? null : catalog.jobRoles[preset ?? 'TECHNICIAN'] ?? null;
+  const [role, setRole] = useState<StaffRole>(value?.role ?? initialJob?.role ?? 'STAFF');
+  const [perms, setPerms] = useState<string[]>(value?.permissions ?? initialJob?.perms ?? catalog.roles.STAFF.defaults);
   const [active, setActive] = useState(value?.active ?? true);
   const [password, setPassword] = useState('');
   const [areas, setAreas] = useState(value?.driver?.areas ?? '');
-  const [jobRole, setJobRole] = useState(value?.jobRole ?? '');
+  const [jobRole, setJobRole] = useState(value?.jobRole ?? (value ? '' : (preset ?? 'TECHNICIAN')));
   const changeJob = (j: string) => {
     setJobRole(j);
     const preset = catalog.jobRoles[j];
@@ -287,7 +299,7 @@ function UserForm({ value, catalog, self, onClose, onSaved }: { value: UserRow |
     <Modal
       open
       onClose={onClose}
-      title={value ? `تعديل ${value.name}` : 'مستخدم جديد'}
+      title={value ? `تعديل ${value.name}` : preset === 'TECHNICIAN' ? 'موظف/فني جديد' : 'مستخدم جديد'}
       size="lg"
       footer={
         <>

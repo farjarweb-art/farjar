@@ -15,7 +15,7 @@ import { assertVisitAccess } from './inspection';
 export const fieldRouter = Router();
 
 const visitSelect = {
-  id: true, number: true, ref: true, status: true, statusReason: true, scheduledAt: true, name: true, phone: true, phone2: true,
+  id: true, number: true, ref: true, status: true, statusReason: true, scheduledAt: true, name: true, phone: true, phone2: true, customerId: true,
   area: true, address: true, lat: true, lng: true, propertyType: true, description: true, problemLocation: true, notes: true, adminNotes: true,
   services: true, problems: true, devices: true, urgency: true,
   technician: { select: { id: true, name: true } },
@@ -101,5 +101,89 @@ fieldRouter.get(
   '/equipment',
   asyncHandler(async (_req, res) => {
     ok(res, await prisma.equipment.findMany({ where: { status: { in: ['AVAILABLE', 'IN_USE'] } }, select: { id: true, code: true, name: true, type: true }, orderBy: { name: 'asc' } }));
+  }),
+);
+
+// ───────────── ملفات العملاء والعقارات للفني (ضمن زياراته المسندة فقط) ─────────────
+
+/** null = وصول كامل (مشرف/خدمة عملاء)، وإلا معرف الفني — الوصول فقط لما يخص زياراته غير الملغاة */
+async function techScope(req: import('express').Request) {
+  const p = req.auth!.perms;
+  if (p.includes('visits.all') || p.includes('services.requests')) return null;
+  const tech = await prisma.technician.findUnique({ where: { userId: req.auth!.sub }, select: { id: true } });
+  return tech?.id ?? '__none__';
+}
+const assignedWhere = (techId: string | null): Prisma.ServiceRequestWhereInput => ({ deletedAt: null, status: { not: 'CANCELLED' }, ...(techId ? { technicianId: techId } : {}) });
+const reportsSelect = { where: { status: { not: 'SUPERSEDED' } }, select: { id: true, number: true, version: true, status: true, completion: true, submittedAt: true, approvedAt: true } } as const;
+
+/** عملائي: العملاء الذين لديّ زيارات عندهم */
+fieldRouter.get(
+  '/customers',
+  asyncHandler(async (req, res) => {
+    const techId = await techScope(req);
+    const { q } = z.object({ q: z.string().trim().max(60).optional() }).parse(req.query);
+    const visits = await prisma.serviceRequest.findMany({
+      where: { ...assignedWhere(techId), ...(q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { phone: { contains: q.replace(/\D/g, '').slice(-9) || q } }, { area: { contains: q, mode: 'insensitive' } }] } : {}) },
+      select: { id: true, customerId: true, scheduledAt: true, status: true, propertyId: true, customer: { select: { id: true, name: true, phone: true, deletedAt: true } }, area: true },
+      orderBy: { scheduledAt: 'desc' },
+      take: 400,
+    });
+    const now = Date.now();
+    const map = new Map<string, { id: string; name: string; phone: string; area: string; visits: number; properties: Set<string>; nextVisit: Date | null; lastVisit: Date | null }>();
+    for (const v of visits) {
+      if (!v.customer || v.customer.deletedAt) continue;
+      const c = map.get(v.customerId) ?? { id: v.customer.id, name: v.customer.name, phone: v.customer.phone, area: v.area, visits: 0, properties: new Set<string>(), nextVisit: null, lastVisit: null };
+      c.visits++;
+      if (v.propertyId) c.properties.add(v.propertyId);
+      if (v.scheduledAt.getTime() >= now) { if (!c.nextVisit || v.scheduledAt < c.nextVisit) c.nextVisit = v.scheduledAt; } else if (!c.lastVisit || v.scheduledAt > c.lastVisit) c.lastVisit = v.scheduledAt;
+      map.set(v.customerId, c);
+    }
+    ok(res, [...map.values()].map(({ properties, ...c }) => ({ ...c, properties: properties.size })).sort((a, b) => (a.nextVisit?.getTime() ?? Infinity) - (b.nextVisit?.getTime() ?? Infinity)));
+  }),
+);
+
+/** ملف العميل للفني: بيانات التواصل، العقارات والزيارات المسندة — بلا بيانات مالية */
+fieldRouter.get(
+  '/customers/:id',
+  asyncHandler(async (req, res) => {
+    const techId = await techScope(req);
+    const visits = await prisma.serviceRequest.findMany({
+      where: { ...assignedWhere(techId), customerId: req.params.id },
+      select: { id: true, number: true, status: true, scheduledAt: true, services: true, area: true, address: true, propertyId: true, property: { select: { id: true, code: true, title: true, type: true, area: true, address: true } }, inspectionReports: reportsSelect },
+      orderBy: { scheduledAt: 'desc' },
+    });
+    // لا زيارة مسندة لهذا العميل = لا وصول (نفس الرد كغير الموجود)
+    if (techId && !visits.length) throw notFound('العميل غير موجود');
+    const c = await prisma.customer.findFirst({ where: { id: req.params.id, deletedAt: null }, select: { id: true, name: true, phone: true, email: true, companyName: true } });
+    if (!c) throw notFound('العميل غير موجود');
+    const props = new Map<string, NonNullable<(typeof visits)[number]['property']>>();
+    for (const v of visits) if (v.property) props.set(v.property.id, v.property);
+    if (!techId) {
+      const links = await prisma.propertyContact.findMany({ where: { customerId: c.id, revokedAt: null }, select: { property: { select: { id: true, code: true, title: true, type: true, area: true, address: true } } } });
+      for (const l of links) props.set(l.property.id, l.property);
+    }
+    await audit({ actorType: 'admin', actorId: req.auth!.sub, action: 'field_view', entity: 'customer', entityId: c.id });
+    ok(res, { ...c, properties: [...props.values()], visits: visits.map((v) => ({ ...v, statusLabel: SR_STATUS_AR[v.status] })) });
+  }),
+);
+
+/** ملف العقار للفني: بياناته وزياراته المسندة وتقاريرها */
+fieldRouter.get(
+  '/properties/:id',
+  asyncHandler(async (req, res) => {
+    const techId = await techScope(req);
+    const visits = await prisma.serviceRequest.findMany({
+      where: { ...assignedWhere(techId), propertyId: req.params.id },
+      select: { id: true, number: true, status: true, scheduledAt: true, services: true, customerId: true, customer: { select: { id: true, name: true, phone: true } }, inspectionReports: reportsSelect },
+      orderBy: { scheduledAt: 'desc' },
+    });
+    if (techId && !visits.length) throw notFound('العقار غير موجود');
+    const p = await prisma.property.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, code: true, title: true, type: true, usage: true, city: true, area: true, address: true, lat: true, lng: true, sizeSqm: true, floors: true, ageYears: true, notes: true, status: true },
+    });
+    if (!p) throw notFound('العقار غير موجود');
+    await prisma.propertyAccessLog.create({ data: { propertyId: p.id, via: 'field', actorType: 'admin', actorId: req.auth!.sub } });
+    ok(res, { ...p, visits: visits.map((v) => ({ ...v, statusLabel: SR_STATUS_AR[v.status] })) });
   }),
 );

@@ -3,7 +3,7 @@ import type { ScoreResult, Snapshot } from './autoScore';
 export type ReportStatus = 'DRAFT' | 'IN_REVIEW' | 'CHANGES_REQUESTED' | 'TECH_APPROVED' | 'APPROVED' | 'SUPERSEDED';
 export const REPORT_STATUS_LABEL: Record<ReportStatus, string> = {
   DRAFT: 'مسودة',
-  IN_REVIEW: 'بانتظار المراجعة',
+  IN_REVIEW: 'بانتظار مراجعة الإدارة',
   CHANGES_REQUESTED: 'مطلوب تعديل',
   TECH_APPROVED: 'معتمد فنيًا — بانتظار الاعتماد النهائي',
   APPROVED: 'معتمد',
@@ -73,6 +73,7 @@ export type InspectionReport = {
   verifyToken: string | null;
   preparedById: string | null;
   preparedBy: string | null;
+  submittedAt?: string | null;
   reviewedBy: string | null;
   approvedBy: string | null;
   createdAt: string;

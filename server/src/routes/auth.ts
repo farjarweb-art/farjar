@@ -158,8 +158,13 @@ authRouter.post(
       })
       .parse(req.body);
 
-    const existing = await prisma.customer.findUnique({ where: { phone: input.phone } });
-    if (existing && existing.passwordHash && !existing.deletedAt) {
+    let existing = await prisma.customer.findUnique({ where: { phone: input.phone } });
+    // حساب محذوف ما زال يحمل الرقم (بيانات قديمة): نحرر الرقم ونُنشئ حسابًا جديدًا مستقلًا — لا يرث بيانات المحذوف
+    if (existing?.deletedAt) {
+      await prisma.customer.update({ where: { id: existing.id }, data: { phone: `deleted:${existing.id}`, email: null, passwordHash: null } });
+      existing = null;
+    }
+    if (existing && existing.passwordHash) {
       throw conflict('هذا الرقم مسجّل مسبقًا. سجّل الدخول بدلًا من ذلك.', { field: 'phone', code: 'PHONE_TAKEN' });
     }
 

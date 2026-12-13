@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useAdmin } from '../../context/AdminAuth';
+import { hasPerm } from '../../context/Auth';
 import { useToast } from '../../context/ToastContext';
 import { api } from '../../lib/api';
 import type { AdminEvent } from './types';
@@ -50,9 +52,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const [recent, setRecent] = useState<AdminEvent[]>([]);
   const toastRef = useRef(toast);
   toastRef.current = toast;
+  // البث اللحظي من مسار لوحة التحكم — يُفتح فقط لمن يملك صلاحيتها (لا محاولات مرفوضة متكررة للفني)
+  const { admin } = useAdmin();
+  const canLive = hasPerm(admin, 'dashboard.view');
 
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
+    if (typeof EventSource === 'undefined' || !canLive) return;
     const es = new EventSource(api.url('/admin/dashboard/events'), { withCredentials: true });
     const onActivity = (e: MessageEvent) => {
       let ev: AdminEvent;
@@ -75,7 +80,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       es.removeEventListener('activity', onActivity as EventListener);
       es.close();
     };
-  }, []);
+  }, [canLive]);
 
   const clearUnseen = useCallback(() => setUnseen(0), []);
   const bump = useCallback(() => setVersion((v) => v + 1), []);

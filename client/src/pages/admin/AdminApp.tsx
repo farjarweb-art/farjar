@@ -35,6 +35,10 @@ const P = {
   FieldList: () => import('./Field').then((m) => ({ default: m.FieldList })),
   FieldVisit: () => import('./Field').then((m) => ({ default: m.FieldVisit })),
   InspectionQueue: () => import('./Field').then((m) => ({ default: m.InspectionQueue })),
+  MyReports: () => import('./Field').then((m) => ({ default: m.MyReports })),
+  FieldCustomers: () => import('./Field').then((m) => ({ default: m.FieldCustomers })),
+  FieldCustomer: () => import('./Field').then((m) => ({ default: m.FieldCustomer })),
+  FieldProperty: () => import('./Field').then((m) => ({ default: m.FieldProperty })),
   Security: () => import('./Security'),
   AnalyticsBoard: () => import('./Analytics'),
   ParetoReport: () => import('./Analytics').then((m) => ({ default: m.ParetoReport })),
@@ -133,6 +137,10 @@ const InspectionReportPage = lazy(P.InspectionReport);
 const FieldListPage = lazy(P.FieldList);
 const FieldVisitPage = lazy(P.FieldVisit);
 const InspectionQueuePage = lazy(P.InspectionQueue);
+const MyReportsPage = lazy(P.MyReports);
+const FieldCustomersPage = lazy(P.FieldCustomers);
+const FieldCustomerPage = lazy(P.FieldCustomer);
+const FieldPropertyPage = lazy(P.FieldProperty);
 const SecurityPage = lazy(P.Security);
 const AnalyticsBoardPage = lazy(P.AnalyticsBoard);
 const ParetoReportPage = lazy(P.ParetoReport);
@@ -392,6 +400,10 @@ export default function AdminApp() {
           <Route path="inspection/:id/print" element={s(<InspectionPrintPage />)} />
           <Route path="inspection/:id" element={s(<InspectionReportPage />)} />
           <Route path="field" element={s(<FieldListPage />)} />
+          <Route path="field/customers" element={s(<FieldCustomersPage />)} />
+          <Route path="field/customers/:id" element={s(<FieldCustomerPage />)} />
+          <Route path="field/properties/:id" element={s(<FieldPropertyPage />)} />
+          <Route path="field/reports" element={s(<MyReportsPage />)} />
           <Route path="field/:id" element={s(<FieldVisitPage />)} />
           <Route path="inspection" element={s(<InspectionQueuePage />)} />
           <Route path="security" element={s(<SecurityPage />)} />

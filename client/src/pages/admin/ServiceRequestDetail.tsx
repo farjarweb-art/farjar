@@ -22,7 +22,7 @@ type Detail = RequestCore & {
   customer: { id: string; name: string; phone: string; email: string | null; companyName: string | null };
   events: { id: string; kind: string; fromStatusLabel: string | null; toStatusLabel: string | null; note: string | null; actorName: string | null; createdAt: string }[];
   history: { id: string; number: number; status: SrStatus; statusLabel: string; services: { name: string }[]; total: number; createdAt: string }[];
-  technicians: { id: string; name: string; specialty: string | null }[];
+  technicians: { id: string; name: string; specialty: string | null; hasLogin?: boolean }[];
   statuses: { value: SrStatus; label: string }[];
   onsiteOptions?: { id: string; name: string; imageUrl: string | null; fee: number; linked: boolean; accessoryNames: string[] }[];
 };
@@ -213,9 +213,13 @@ export default function ServiceRequestDetail() {
                   <option key={t.id} value={t.id}>
                     {t.name}
                     {t.specialty ? ` — ${t.specialty}` : ''}
+                    {t.hasLogin === false ? ' (بدون حساب دخول — لن يرى الزيارة)' : ''}
                   </option>
                 ))}
               </Select>
+              {tech && r.technicians.find((t) => t.id === tech)?.hasLogin === false && (
+                <p className="-mt-2 text-xs text-danger">هذا الفني ليس له حساب دخول، فلن تظهر له الزيارة. اختر الفني المرتبط بحسابه، أو أنشئ له حسابًا من «المستخدمون والصلاحيات».</p>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <Input label="تاريخ الزيارة" type="date" className="ltr text-start" value={date} onChange={(e) => setDate(e.target.value)} />
                 <Input label="الوقت" type="time" className="ltr text-start" value={time} onChange={(e) => setTime(e.target.value)} />

@@ -65,6 +65,8 @@ export function FieldList() {
   const f = useFilters(['scope'] as const);
   const scope = f.values.scope || 'upcoming';
   const q = useAdminQuery(() => api.get<Visit[]>('/admin/field/visits', { scope }), [scope], { keep: true });
+  const me = useAdminQuery(() => api.get<{ all: boolean; linked: boolean; active: boolean }>('/admin/field/me'), []);
+  const notLinked = me.data && !me.data.all && (!me.data.linked || !me.data.active);
   return (
     <AdminPage title="الزيارات الميدانية" description="زياراتك المعيّنة — افتح الزيارة لتسجيل الوصول وتعبئة التقرير">
       <FieldTabs />
@@ -80,7 +82,9 @@ export function FieldList() {
       ) : !q.data ? (
         <SkeletonRows rows={4} />
       ) : q.data.length === 0 ? (
-        <p className="rounded-xl bg-subtle p-6 text-center text-muted">لا توجد زيارات.</p>
+        <p className="rounded-xl bg-subtle p-6 text-center text-muted">
+          {notLinked ? 'حسابك غير مربوط كفني فعّال، لذلك لا تظهر لك زيارات. اطلب من الإدارة تعيين دورك «فني» من صفحة المستخدمين.' : scope === 'upcoming' ? 'لا توجد زيارات مسندة لك حاليًا. عند تعيينك على زيارة يصلك إشعار وتظهر هنا.' : 'لا توجد زيارات.'}
+        </p>
       ) : (
         <ul className="grid gap-3 md:grid-cols-2">
           {q.data.map((v) => (

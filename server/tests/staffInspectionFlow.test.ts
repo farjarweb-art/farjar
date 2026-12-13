@@ -71,6 +71,17 @@ describe('1) حساب الموظف وصلاحياته', () => {
     expect(techRec.active).toBe(true);
     expect((await admin.patch(`/api/v1/admin/service-requests/${requestId}`).send({ technicianId: techRec.id })).status).toBe(200);
     tech = await login('khaled');
+    // الفني يصله إشعار بالزيارة، ويراها في قائمته، وحسابه مربوط
+    const n = await prisma.notification.findFirst({ where: { userId: techUserId }, orderBy: { createdAt: 'desc' } });
+    expect(n?.link).toBe(`/admin/field/${requestId}`);
+    const visits = (await tech.get('/api/v1/admin/field/visits')).body.data;
+    expect(visits.map((v: { id: string }) => v.id)).toContain(requestId);
+    expect((await tech.get('/api/v1/admin/field/me')).body.data).toMatchObject({ all: false, linked: true, active: true });
+    // قائمة الفنيين في الطلب تميّز من ليس له حساب دخول
+    await prisma.technician.create({ data: { name: 'فني قديم بلا حساب', phone: '0790000001' } });
+    const techs = (await admin.get(`/api/v1/admin/service-requests/${requestId}`)).body.data.technicians;
+    expect(techs.find((t: { id: string }) => t.id === techRec.id).hasLogin).toBe(true);
+    expect(techs.find((t: { name: string }) => t.name === 'فني قديم بلا حساب').hasLogin).toBe(false);
   });
 
   it('الفني لا يمنح نفسه صلاحيات ولا يصل لصفحات الإدارة', async () => {

@@ -23,6 +23,16 @@ const visitSelect = {
   inspectionReports: { where: { status: { not: 'SUPERSEDED' } }, select: { id: true, number: true, version: true, status: true, completion: true } },
 } satisfies Prisma.ServiceRequestSelect;
 
+/** هل هذا الحساب مربوط بسجل فني؟ (لتوضيح سبب عدم ظهور الزيارات) */
+fieldRouter.get(
+  '/me',
+  asyncHandler(async (req, res) => {
+    const all = req.auth!.perms.includes('visits.all') || req.auth!.perms.includes('services.requests');
+    const tech = await prisma.technician.findUnique({ where: { userId: req.auth!.sub }, select: { id: true, name: true, active: true } });
+    ok(res, { all, linked: Boolean(tech), active: tech?.active ?? false, name: tech?.name ?? null });
+  }),
+);
+
 fieldRouter.get(
   '/visits',
   asyncHandler(async (req, res) => {

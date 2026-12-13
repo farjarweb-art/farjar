@@ -144,7 +144,7 @@ serviceRequestsAdminRouter.get(
         take: 20,
         select: { id: true, number: true, status: true, services: true, total: true, createdAt: true },
       }),
-      prisma.technician.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, specialty: true } }),
+      prisma.technician.findMany({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, specialty: true, userId: true } }),
     ]);
     const projects = await prisma.project.findMany({ where: { quoteId: { in: r.quotes.map((q) => q.id) } }, select: { id: true, code: true, quoteId: true } });
     const onsite = await onsiteOptions((r.services as { id: string }[])[0]?.id, (r.devices as { id: string }[]).map((d) => d.id));
@@ -160,7 +160,7 @@ serviceRequestsAdminRouter.get(
       events: r.events.map((e) => ({ ...e, fromStatusLabel: e.fromStatus ? SR_STATUS_AR[e.fromStatus] : null, toStatusLabel: e.toStatus ? SR_STATUS_AR[e.toStatus] : null })),
       quotes: r.quotes.map((q) => ({ ...q, subtotal: Number(q.subtotal), discount: Number(q.discount), taxPercent: Number(q.taxPercent), visitFeeDeduction: Number(q.visitFeeDeduction), total: Number(q.total), project: projects.find((p) => p.quoteId === q.id) ?? null })),
       history: history.map((h) => ({ ...h, total: Number(h.total), statusLabel: SR_STATUS_AR[h.status] })),
-      technicians,
+      technicians: technicians.map(({ userId, ...t }) => ({ ...t, hasLogin: Boolean(userId) })),
       statuses: STATUSES.map((s) => ({ value: s, label: SR_STATUS_AR[s] })),
     });
   }),
@@ -213,6 +213,7 @@ serviceRequestsAdminRouter.patch(
     }
     const a = actor(req);
     const messages: string[] = [];
+    let assignedUserId: string | null = null;
     await prisma.$transaction(async (tx) => {
       let status = r.status;
       if (input.technicianId !== undefined && input.technicianId !== r.technicianId) {
@@ -223,6 +224,7 @@ serviceRequestsAdminRouter.patch(
         // تعيين الفني ينقل الطلب لمرحلة "تم تعيين الفني" إن كان قبلها (دون تجاوز اختيار المدير للحالة)
         if (tech && !input.status) status = await advanceStatus(tx, { id: r.id, status }, 'TECH_ASSIGNED', a);
         if (tech) messages.push(`تم تعيين الفني ${tech.name} لزيارتك.`);
+        assignedUserId = tech?.userId ?? null;
       }
       if (input.date && input.time) {
         const at = ammanToUtc(input.date, input.time);
@@ -243,6 +245,9 @@ serviceRequestsAdminRouter.patch(
       if (input.adminNotes !== undefined) await tx.serviceRequest.update({ where: { id: r.id }, data: { adminNotes: input.adminNotes || null } });
     });
     if (messages.length) await tellCustomer(r, `طلب المعاينة #${r.number}`, messages.join('\n'));
+    if (assignedUserId) {
+      await notify(prisma, [{ type: 'USER', userId: assignedUserId }], { title: `زيارة جديدة مسندة لك — #${r.number}`, body: `${r.name} — ${r.area}`, link: `/admin/field/${r.id}` });
+    }
     await audit({
       actorType: 'admin', actorId: a.id, action: 'update', entity: 'service_request', entityId: r.id, meta: input as Prisma.InputJsonValue,
       before: { status: r.status, technicianId: r.technicianId, scheduledAt: r.scheduledAt.toISOString() },

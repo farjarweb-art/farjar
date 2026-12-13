@@ -4018,6 +4018,8 @@ export const EN_TEXT: Record<string, string> = {
   "اكتب اسم المستخدم بالإنجليزي (مثل tech123456) وليس اسم الشخص — أو رقم الهاتف": "Type the English username (e.g. tech123456), not the person's name, or the phone number",
   "اكتب اسم المستخدم بالإنجليزي (مثل tech123456) أو البريد أو رقم الهاتف — وليس اسم الشخص": "Type the English username (e.g. tech123456), email or phone number, not the person's name",
   "اسم المستخدم أو كلمة المرور غير صحيحة": "Incorrect username or password",
+  "تم تسجيل وصولك بمسح رمز العقار، وبدأت الزيارة. ابدأ تعبئة التقرير من «التقرير الفني».": "Your arrival was recorded by scanning the property code and the visit has started. Start the report under Technical report.",
+  "عند الوصول: اطلب من العميل فتح «عقاراتي» في حسابه، وامسح رمز العقار بكاميرا الآيباد — يُسجَّل وصولك تلقائيًا ويفتح لك الفحص.": "On arrival: ask the customer to open My properties and scan the property code with the iPad camera. Your arrival is recorded and the inspection opens.",
   " (بدون حساب دخول — لن يرى الزيارة)": " (no login account, won't see the visit)",
   "هذا الفني ليس له حساب دخول، فلن تظهر له الزيارة. اختر الفني المرتبط بحسابه، أو أنشئ له حسابًا من «المستخدمون والصلاحيات».": "This technician has no login account, so they won't see the visit. Pick the technician linked to an account, or create one under Users & permissions.",
   "حسابك غير مربوط كفني فعّال، لذلك لا تظهر لك زيارات. اطلب من الإدارة تعيين دورك «فني» من صفحة المستخدمين.": "Your account isn't linked to an active technician, so no visits appear. Ask an admin to set your role to Technician on the Users page.",

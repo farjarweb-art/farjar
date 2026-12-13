@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAdminQuery, useFilters, useMutation } from '../../components/admin/hooks';
 import { AdminPage, DetailSkeleton, Panel } from '../../components/admin/ui';
-import { Button, ButtonA, ErrorState, Icon, Input, Select, SkeletonRows, Tag } from '../../components/ui';
+import { Alert, Button, ButtonA, ErrorState, Icon, Input, Select, SkeletonRows, Tag } from '../../components/ui';
 import { api } from '../../lib/api';
 import { cx, displayPhone, formatDate } from '../../lib/format';
 import { REPORT_STATUS_LABEL, reportTone, type ReportStatus } from '../../lib/inspection';
@@ -117,6 +117,8 @@ export function FieldVisit() {
   const navigate = useNavigate();
   const [template, setTemplate] = useState('');
   const [note, setNote] = useState('');
+  const [params] = useSearchParams();
+  const arrived = params.get('arrived') === '1';
   useDocumentTitle(q.data ? `زيارة #${q.data.number}` : 'الزيارة');
   if (q.error) return <AdminPage title="الزيارة"><ErrorState message={q.error.message} onRetry={q.retry} /></AdminPage>;
   const v = q.data;
@@ -143,6 +145,15 @@ export function FieldVisit() {
         </>
       }
     >
+      {arrived && (
+        <Alert tone="success" className="mb-4">تم تسجيل وصولك بمسح رمز العقار، وبدأت الزيارة. ابدأ تعبئة التقرير من «التقرير الفني».</Alert>
+      )}
+      {!arrived && ['CONFIRMED', 'TECH_ASSIGNED', 'EN_ROUTE'].includes(v.status) && (
+        <p className="mb-4 flex items-start gap-2 rounded-xl bg-subtle p-3 text-sm">
+          <Icon name="camera" className="mt-0.5 h-5 w-5 shrink-0" />
+          <span>عند الوصول: اطلب من العميل فتح «عقاراتي» في حسابه، وامسح رمز العقار بكاميرا الآيباد — يُسجَّل وصولك تلقائيًا ويفتح لك الفحص.</span>
+        </p>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Panel title="تفاصيل الزيارة">

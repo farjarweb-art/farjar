@@ -253,13 +253,17 @@ export function QrRedirect() {
   // الموظف بصلاحية العقارات يفتح ملف الإدارة، والفني يفتح ملف العقار الميداني (لزياراته المسندة فقط)
   const fullAccess = Boolean(user && user.role !== 'CUSTOMER' && (user.role === 'ADMIN' || user.permissions.some((x) => x === 'properties.view' || x === 'properties.manage')));
   const q = useAsync(
-    () => (user ? api.get<{ id: string }>(!isStaff ? `/account/properties/by-qr/${token}` : fullAccess ? `/admin/properties/by-qr/${token}` : `/admin/field/by-qr/${token}`) : Promise.resolve(null)),
+    () => (user ? api.get<{ id: string; visitId?: string | null; checkedIn?: boolean; visitStatus?: string | null }>(!isStaff ? `/account/properties/by-qr/${token}` : fullAccess ? `/admin/properties/by-qr/${token}` : `/admin/field/by-qr/${token}`) : Promise.resolve(null)),
     [token, user?.id],
     `qr/${token}/${user?.id ?? ''}`,
   );
   if (loading) return <div className="container py-16"><SkeletonRows rows={2} /></div>;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(`/q/${token}`)}`} replace />;
-  if (q.data) return <Navigate to={!isStaff ? `/account/properties/${q.data.id}` : fullAccess ? `/admin/properties/${q.data.id}` : `/admin/field/properties/${q.data.id}`} replace />;
+  if (q.data) {
+    // الفني: يفتح زيارته مباشرة (وإن سُجّل وصوله بالمسح يظهر له تأكيد)
+    if (isStaff && !fullAccess && q.data.visitId) return <Navigate to={`/admin/field/${q.data.visitId}${q.data.checkedIn || q.data.visitStatus === 'VISIT_IN_PROGRESS' ? '?arrived=1' : ''}`} replace />;
+    return <Navigate to={!isStaff ? `/account/properties/${q.data.id}` : fullAccess ? `/admin/properties/${q.data.id}` : `/admin/field/properties/${q.data.id}`} replace />;
+  }
   if (q.error) {
     return (
       <div className="container max-w-lg py-16">

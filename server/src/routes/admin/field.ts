@@ -68,6 +68,31 @@ fieldRouter.get(
   }),
 );
 
+type FieldStatus = 'EN_ROUTE' | 'VISIT_IN_PROGRESS' | 'INSPECTED' | 'VISIT_FAILED';
+
+/** تنفيذ انتقال حالة الزيارة من الفني (من الأزرار أو من مسح QR العقار) */
+async function moveVisit(req: import('express').Request, id: string, status: FieldStatus, note: string): Promise<boolean> {
+  const r = await prisma.serviceRequest.findUniqueOrThrow({ where: { id }, include: { inspectionReports: { where: { status: { in: ['DRAFT', 'CHANGES_REQUESTED'] } } } } });
+  if (r.status === status) return false;
+  if (!NEXT[status].includes(r.status)) throw conflict(`لا يمكن الانتقال من "${SR_STATUS_AR[r.status]}" إلى "${SR_STATUS_AR[status]}"`);
+  if (status === 'VISIT_FAILED' && note.length < 3) throw badRequest('اكتب سبب تعذّر تنفيذ الزيارة', { field: 'note' });
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.serviceRequest.update({ where: { id: r.id }, data: { status, statusReason: status === 'VISIT_FAILED' ? note : null } });
+    await logEvent(tx, r.id, { kind: 'status', from: r.status, to: status, note: note || undefined, actorId: req.auth!.sub, actorName: req.auth!.name });
+    const report = r.inspectionReports[0];
+    if (report) {
+      if (status === 'VISIT_IN_PROGRESS') await tx.inspectionReport.update({ where: { id: report.id }, data: { arrivedAt: report.arrivedAt ?? now, startedAt: report.startedAt ?? now } });
+      if (status === 'INSPECTED') await tx.inspectionReport.update({ where: { id: report.id }, data: { finishedAt: now } });
+    }
+  });
+  if (status === 'EN_ROUTE') {
+    await notify(prisma, [{ type: 'CUSTOMER', customerId: r.customerId, phone: r.phone }], { title: 'فريق فرجار في الطريق إليك', body: `زيارة #${r.number}`, link: `/account/services/${r.id}`, whatsapp: true });
+  }
+  await audit({ actorType: 'admin', actorId: req.auth!.sub, action: 'field_status', entity: 'service_request', entityId: r.id, before: { status: r.status }, after: { status }, reason: note || null });
+  return true;
+}
+
 /** انتقالات الفني المسموحة */
 const NEXT: Record<string, ServiceRequestStatus[]> = {
   EN_ROUTE: ['CONFIRMED', 'TECH_ASSIGNED', 'PENDING_CONFIRMATION', 'CONTACTED'],
@@ -81,27 +106,7 @@ fieldRouter.post(
   asyncHandler(async (req, res) => {
     const { status, note } = z.object({ status: z.enum(['EN_ROUTE', 'VISIT_IN_PROGRESS', 'INSPECTED', 'VISIT_FAILED']), note: z.string().trim().max(1000).default('') }).parse(req.body);
     await assertVisitAccess(req, req.params.id);
-    const r = await prisma.serviceRequest.findUniqueOrThrow({ where: { id: req.params.id }, include: { inspectionReports: { where: { status: { in: ['DRAFT', 'CHANGES_REQUESTED'] } } } } });
-    if (r.status === status) {
-      ok(res, { status });
-      return;
-    }
-    if (!NEXT[status].includes(r.status)) throw conflict(`لا يمكن الانتقال من "${SR_STATUS_AR[r.status]}" إلى "${SR_STATUS_AR[status]}"`);
-    if (status === 'VISIT_FAILED' && note.length < 3) throw badRequest('اكتب سبب تعذّر تنفيذ الزيارة', { field: 'note' });
-    const now = new Date();
-    await prisma.$transaction(async (tx) => {
-      await tx.serviceRequest.update({ where: { id: r.id }, data: { status, statusReason: status === 'VISIT_FAILED' ? note : null } });
-      await logEvent(tx, r.id, { kind: 'status', from: r.status, to: status, note: note || undefined, actorId: req.auth!.sub, actorName: req.auth!.name });
-      const report = r.inspectionReports[0];
-      if (report) {
-        if (status === 'VISIT_IN_PROGRESS') await tx.inspectionReport.update({ where: { id: report.id }, data: { arrivedAt: report.arrivedAt ?? now, startedAt: report.startedAt ?? now } });
-        if (status === 'INSPECTED') await tx.inspectionReport.update({ where: { id: report.id }, data: { finishedAt: now } });
-      }
-    });
-    if (status === 'EN_ROUTE') {
-      await notify(prisma, [{ type: 'CUSTOMER', customerId: r.customerId, phone: r.phone }], { title: 'فريق فرجار في الطريق إليك', body: `زيارة #${r.number}`, link: `/account/services/${r.id}`, whatsapp: true });
-    }
-    await audit({ actorType: 'admin', actorId: req.auth!.sub, action: 'field_status', entity: 'service_request', entityId: r.id, before: { status: r.status }, after: { status }, reason: note || null });
+    await moveVisit(req, req.params.id, status, note);
     ok(res, { status });
   }),
 );
@@ -207,6 +212,23 @@ fieldRouter.get(
     if (!p) throw notFound('الرمز غير صالح أو تم تجديده');
     if (techId && !(await prisma.serviceRequest.count({ where: { ...assignedWhere(techId), propertyId: p.id } }))) throw notFound('لا توجد لك زيارة مسندة في هذا العقار');
     await prisma.propertyAccessLog.create({ data: { propertyId: p.id, via: 'qr', actorType: 'admin', actorId: req.auth!.sub } });
-    ok(res, { id: p.id });
+    if (!techId) {
+      ok(res, { id: p.id, visitId: null, checkedIn: false });
+      return;
+    }
+    // الفني عند العميل: زيارته الجارية أو المجدولة اليوم في هذا العقار ← تسجيل الوصول تلقائيًا (إثبات حضور)
+    const startOfDay = new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Amman' }) + 'T00:00:00+03:00');
+    const visits = await prisma.serviceRequest.findMany({
+      where: { ...assignedWhere(techId), propertyId: p.id, status: { in: [...NEXT.VISIT_IN_PROGRESS, 'VISIT_IN_PROGRESS'] } },
+      select: { id: true, status: true, scheduledAt: true },
+      orderBy: { scheduledAt: 'asc' },
+    });
+    const now = Date.now();
+    const visit = visits.find((v) => v.status === 'VISIT_IN_PROGRESS') ?? [...visits].sort((a, b) => Math.abs(a.scheduledAt.getTime() - now) - Math.abs(b.scheduledAt.getTime() - now))[0];
+    let checkedIn = false;
+    if (visit && visit.status !== 'VISIT_IN_PROGRESS' && visit.scheduledAt >= startOfDay && visit.scheduledAt < new Date(startOfDay.getTime() + 86400_000)) {
+      checkedIn = await moveVisit(req, visit.id, 'VISIT_IN_PROGRESS', 'تأكيد الوصول بمسح رمز العقار عند العميل');
+    }
+    ok(res, { id: p.id, visitId: visit?.id ?? null, checkedIn, visitStatus: checkedIn ? 'VISIT_IN_PROGRESS' : visit?.status ?? null });
   }),
 );

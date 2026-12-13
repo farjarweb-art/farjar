@@ -211,6 +211,27 @@ describe('QR العقار: العميل يعرضه والفني يمسحه', () 
     expect((await admin.get(`/api/v1/admin/properties/by-qr/${other.qrToken}`)).body.data.id).toBe(otherPropertyId);
     expect(await prisma.propertyAccessLog.count({ where: { propertyId, via: 'qr', actorId: techUserId } })).toBe(1);
   });
+
+  it('مسح الفني للرمز عند العميل يوم الزيارة يسجّل وصوله ويفتح زيارته', async () => {
+    const techRec = await prisma.technician.findUniqueOrThrow({ where: { userId: techUserId } });
+    const visitId = await book(customer, 'سامر العميل', '0795550001', 'خلدا', '13:00', 3);
+    await prisma.serviceRequest.update({ where: { id: visitId }, data: { propertyId, technicianId: techRec.id, status: 'TECH_ASSIGNED', scheduledAt: new Date() } });
+    const token = (await prisma.property.findUniqueOrThrow({ where: { id: propertyId } })).qrToken!;
+    const r = await tech.get(`/api/v1/admin/field/by-qr/${token}`);
+    expect(r.status).toBe(200);
+    expect(r.body.data).toMatchObject({ id: propertyId, visitId, checkedIn: true, visitStatus: 'VISIT_IN_PROGRESS' });
+    expect((await prisma.serviceRequest.findUniqueOrThrow({ where: { id: visitId } })).status).toBe('VISIT_IN_PROGRESS');
+    // مسح ثانٍ لا يكرر التسجيل
+    expect((await tech.get(`/api/v1/admin/field/by-qr/${token}`)).body.data).toMatchObject({ visitId, checkedIn: false });
+    // زيارة في يوم آخر: تُفتح دون تسجيل وصول
+    await prisma.serviceRequest.update({ where: { id: visitId }, data: { status: 'TECH_ASSIGNED', scheduledAt: new Date(Date.now() + 3 * 86400_000) } });
+    const later = (await tech.get(`/api/v1/admin/field/by-qr/${token}`)).body.data;
+    expect(later).toMatchObject({ visitId, checkedIn: false });
+    expect((await prisma.serviceRequest.findUniqueOrThrow({ where: { id: visitId } })).status).toBe('TECH_ASSIGNED');
+    // الإدارة لا تسجّل وصولًا
+    expect((await admin.get(`/api/v1/admin/field/by-qr/${token}`)).body.data.checkedIn).toBe(false);
+    await prisma.serviceRequest.update({ where: { id: visitId }, data: { status: 'CANCELLED' } });
+  });
 });
 
 describe('4) حذف الحساب وإعادة التسجيل بنفس الرقم', () => {

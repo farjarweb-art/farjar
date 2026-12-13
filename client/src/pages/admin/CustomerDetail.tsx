@@ -527,7 +527,7 @@ function StaffDialog({ name, phone, onClose }: { name: string; phone: string; on
       {created ? (
         <div className="space-y-2 text-sm">
           <p className="font-semibold text-success">تم إنشاء حساب الموظف.</p>
-          <p>يدخل من صفحة دخول الإدارة <span className="ltr">farjarcorp.online/admin/login</span> باسم المستخدم <b className="ltr">{created.username}</b> وكلمة المرور التي كتبتها.</p>
+          <p>يدخل من صفحة دخول الإدارة <span className="ltr">farjarcorp.online/admin/login</span> باسم المستخدم <b className="ltr">{created.username}</b> أو برقم هاتفه <b className="ltr">{displayPhone(phone)}</b>، وكلمة المرور المؤقتة التي كتبتها هنا (ليست كلمة مرور حسابه كعميل).</p>
           <p className="text-muted">إذا كان فنيًا: أسند له الزيارات من صفحة الحجز (خانة الفني) ليظهر له العملاء والعقارات.</p>
         </div>
       ) : (

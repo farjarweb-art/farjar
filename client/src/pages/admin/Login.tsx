@@ -33,7 +33,8 @@ export default function Login() {
     e.preventDefault();
     setError(null);
     const f: Record<string, string> = {};
-    if (!email.trim()) f.email = 'أدخل البريد الإلكتروني';
+    if (!email.trim()) f.email = 'أدخل اسم المستخدم أو البريد أو رقم الهاتف';
+    else if (/[\u0600-\u06FF]/.test(email.replace(/[٠-٩]/g, ''))) f.email = 'اكتب اسم المستخدم بالإنجليزي (مثل tech123456) وليس اسم الشخص — أو رقم الهاتف';
     if (!password) f.password = 'أدخل كلمة المرور';
     setFields(f);
     if (Object.keys(f).length) return;
@@ -83,9 +84,13 @@ export default function Login() {
               )}
               {error && <Alert tone="error">{error}</Alert>}
               <Input
-                label="البريد الإلكتروني"
-                type="email"
+                label="اسم المستخدم أو البريد أو رقم الهاتف"
+                type="text"
                 autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="tech123456"
+                hint="اسم المستخدم بالإنجليزي اللي أعطتك إياه الإدارة"
                 inputMode="email"
                 dir="ltr"
                 className="text-start"

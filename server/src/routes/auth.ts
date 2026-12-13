@@ -74,6 +74,14 @@ function startSession(req: Request, res: Response, p: Principal) {
 /** حساب إدارة/توصيل نشط بالبريد أو اسم المستخدم */
 async function findStaff(identifier: string) {
   const id = identifier.trim().toLowerCase();
+  if (!id.includes('@') && !USERNAME_RE.test(id)) {
+    // دخول الموظف برقم هاتفه: يُقبل فقط إن طابق حسابًا واحدًا نشطًا
+    const phone = normalizePhone(id.replace(/^\s*\+\s*0/, '0'));
+    if (!phone) return null;
+    const list = await prisma.user.findMany({ where: { deletedAt: null, phone: { not: null } } });
+    const hits = list.filter((u) => normalizePhone(u.phone!.replace(/^\s*\+\s*0/, '0')) === phone);
+    return hits.length === 1 ? hits[0] : null;
+  }
   const where = id.includes('@') ? { email: id } : { username: id };
   const u = await prisma.user.findUnique({ where });
   return u && !u.deletedAt ? u : null;
@@ -401,7 +409,7 @@ authRouter.post(
           .string()
           .trim()
           .toLowerCase()
-          .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) || USERNAME_RE.test(v), 'أدخل البريد أو اسم المستخدم'),
+          .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) || USERNAME_RE.test(v) || Boolean(normalizePhone(v)), 'اكتب اسم المستخدم بالإنجليزي (مثل tech123456) أو البريد أو رقم الهاتف — وليس اسم الشخص'),
         password: z.string().min(1, 'كلمة المرور مطلوبة').max(100),
         otp: z.string().trim().max(10).optional(),
       })
@@ -412,7 +420,7 @@ authRouter.post(
     const user = await findStaff(email);
     const valid = user ? await bcrypt.compare(password, user.passwordHash) : (await bcrypt.compare(password, DUMMY_HASH), false);
     if (!user || !user.active || !valid) {
-      throw invalidCredentials('البريد أو كلمة المرور غير صحيحة', await loginFailed(key, attempt));
+      throw invalidCredentials('اسم المستخدم أو كلمة المرور غير صحيحة', await loginFailed(key, attempt));
     }
     await checkMfa(user, otp, async () => {
       throw invalidCredentials('رمز التحقق غير صحيح', await loginFailed(key, attempt));

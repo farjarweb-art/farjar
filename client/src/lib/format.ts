@@ -47,7 +47,7 @@ export function formatSlot(t: string): string {
 /** 962791234567 → 0791234567 */
 export function displayPhone(p: string): string {
   if (/^9627\d{8}$/.test(p)) return '0' + p.slice(3);
-  return p.startsWith('+') ? p : '+' + p;
+  return p.startsWith('+') || p.startsWith('0') ? p : '+' + p;
 }
 
 /** اليوم بتوقيت عمّان YYYY-MM-DD */

@@ -11,7 +11,7 @@ import { attachSession } from './middleware/auth';
 import { originGuard } from './middleware/csrf';
 import { requireStore } from './lib/features';
 import { errorHandler, notFoundHandler } from './middleware/error';
-import { apiLimiter } from './middleware/rateLimit';
+import { limitApiTraffic } from './middleware/rateLimit';
 import { adminRouter } from './routes/admin';
 import { authRouter } from './routes/auth';
 import { accountRouter } from './routes/customer/account';
@@ -79,7 +79,7 @@ export function createApp() {
   });
 
   const api = express.Router();
-  api.use(apiLimiter);
+  api.use(limitApiTraffic);
   api.use(originGuard);
   api.use(attachSession);
   api.use('/site', siteRouter);

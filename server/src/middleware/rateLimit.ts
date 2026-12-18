@@ -1,4 +1,4 @@
-import type { Request } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from '../config/env';
 import { clientIp } from '../lib/clientIp';
@@ -32,6 +32,7 @@ export const visitLimiter = limiter(60 * 60_000, 5, 'تم تسجيل زيارت�
 export const authLimiter = limiter(15 * 60_000, 10, 'محاولات كثيرة، حاول بعد 15 دقيقة', true);
 
 /** حد عام للـ API */
+export const loginTrafficLimiter = limiter(60_000, 300, 'طلبات دخول كثيرة، حاول بعد دقيقة');
 export const apiLimiter = limiter(60_000, 300, 'طلبات كثيرة، حاول بعد دقيقة');
 
 /**
@@ -60,4 +61,16 @@ export function accountLimiter(field: string) {
       error: { code: 'RATE_LIMIT', message: 'محاولات كثيرة على هذا الحساب، حاول بعد 15 دقيقة' },
     },
   });
+}
+
+export function limitApiTraffic(req: Request, res: Response, next: NextFunction) {
+  const login = req.method === 'POST' && /^\/auth\/(admin\/)?login\/?$/i.test(req.path);
+  const started = Date.now();
+  res.on('finish', () => {
+    if (login || res.statusCode === 429 || res.statusCode >= 500) {
+      console.info(JSON.stringify({ event: 'api_response', login, status: res.statusCode,
+        durationMs: Date.now() - started, policy: res.getHeader('RateLimit-Policy') }));
+    }
+  });
+  return (login ? loginTrafficLimiter : apiLimiter)(req, res, next);
 }

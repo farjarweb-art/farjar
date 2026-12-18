@@ -24,10 +24,9 @@ type Envelope<T> = { ok: boolean; data: T; error: null | { code: string; message
 
 async function request<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
-  // الخادم قد يكون في وضع السكون (الخطة المجانية) ويحتاج ثوانٍ ليستيقظ: نعيد المحاولة تلقائيًا
-  // للقراءة ولطلبات الدخول فقط (لا تُكرر عمليات الإنشاء والتعديل)
-  const retryable = method === 'GET' || path.startsWith('/auth/');
-  const waits = retryable ? [2500, 5000, 8000, 12000] : [];
+  // Never replay a credential submission or mutation after an ambiguous failure.
+  const waits = method === 'GET' ? [2500 + Math.floor(Math.random() * 1000)] : [];
+  const login = method === 'POST' && /^\/auth\/(admin\/)?login$/.test(path);
   let res: Response | null = null;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -37,9 +36,12 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
         headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
         body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
         ...init,
+        signal: init?.signal ?? (login && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(45000) : undefined),
       });
-      if (![502, 503, 504].includes(res.status) || attempt >= waits.length) break;
-    } catch {
+      if (res.headers.has('Retry-After') || ![502, 503, 504].includes(res.status) || attempt >= waits.length) break;
+    } catch (err) {
+      if (login && err instanceof Error && err.name === 'TimeoutError')
+        throw new ApiError('انتهت مهلة الاتصال. تحقق من حالة دخولك قبل إعادة المحاولة.', 0, 'TIMEOUT');
       if (attempt >= waits.length || init?.signal?.aborted) throw new ApiError('تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.', 0, 'NETWORK');
     }
     await new Promise((r) => setTimeout(r, waits[attempt]));
@@ -53,8 +55,15 @@ async function request<T>(method: string, path: string, body?: unknown, init?: R
   }
   if (!res.ok || !json?.ok) {
     const e = json?.error;
+    const retry = res.headers.get('Retry-After');
+    const seconds = retry && /^\d+$/.test(retry) ? Number(retry)
+      : retry ? Math.ceil((Date.parse(retry) - Date.now()) / 1000) : 0;
+    const hint = seconds > 0 ? ' حاول بعد ' + seconds + ' ثانية.' : ' حاول بعد قليل.';
+    const fallback = res.status === 429 ? 'طلبات كثيرة.' + hint
+      : res.status === 503 ? 'الخدمة غير متاحة مؤقتًا.' + hint
+      : res.status >= 500 ? 'حدث خطأ في الخادم، حاول بعد قليل' : 'تعذر تنفيذ الطلب';
     throw new ApiError(
-      e?.message ?? (res.status >= 500 ? 'حدث خطأ في الخادم، حاول بعد قليل' : 'تعذر تنفيذ الطلب'),
+      e?.message ?? fallback,
       res.status,
       e?.code ?? 'ERROR',
       e?.fields ?? {},
